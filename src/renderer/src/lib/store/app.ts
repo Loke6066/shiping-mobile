@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { AvailableUpdate } from '../../../../shared/update'
 import type { AppMode } from '../../../../shared/api-profile'
+import type { ShipingStreamStatus } from '../native-bridge'
 
 interface AppState {
   ignoreMouse: boolean
@@ -16,11 +17,13 @@ interface AppStore extends AppState {
   /** A newer release main found; the header and the help page show it */
   update: AvailableUpdate | null
   autoScrollEnabled: boolean
+  nativeStreamStatus: ShipingStreamStatus | null
   setUpdate: (update: AvailableUpdate | null) => void
   setIgnoreMouse: (ignore: boolean) => void
   toggleIgnoreMouse: () => void
   setAutoScrollEnabled: (enabled: boolean) => void
   toggleAutoScroll: () => void
+  setNativeStreamStatus: (status: ShipingStreamStatus | null) => void
   /** Adopt what main reports; it sends its whole state, of which these are the fields used here */
   syncAppState: (state: AppState) => void
 }
@@ -36,6 +39,7 @@ export const useAppStore = create<AppStore>()((set) => ({
   ...defaultState,
   update: null,
   autoScrollEnabled: false,
+  nativeStreamStatus: null,
   setUpdate: (update) => {
     set({ update })
   },
@@ -50,6 +54,9 @@ export const useAppStore = create<AppStore>()((set) => ({
   },
   toggleAutoScroll: () => {
     set((state) => ({ autoScrollEnabled: !state.autoScrollEnabled }))
+  },
+  setNativeStreamStatus: (nativeStreamStatus) => {
+    set({ nativeStreamStatus })
   },
   syncAppState: (state) => {
     set({

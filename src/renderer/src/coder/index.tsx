@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { stopListening } from '@/conversation/listening'
+import { resolveVoiceKey, stopListening } from '@/conversation/listening'
 import { useSettingsStore } from '@/lib/store/settings'
 import { useTranscriptionStore } from '@/lib/store/transcription'
 import { useSolutionStore, VOICE_ERROR_TITLE } from '@/lib/store/solution'
@@ -43,8 +43,9 @@ export default function CoderPage() {
         await window.api.stopTranscription()
         if (request === operation.current) setIsTranscribing(false)
       } else {
-        if (!dashscopeApiKey) {
-          setErrorMessage('Please configure a voice recognition API key in Settings first', VOICE_ERROR_TITLE)
+        const voiceKey = resolveVoiceKey()
+        if (!voiceKey) {
+          setErrorMessage('Please configure a voice recognition API key in Settings → Voice first', VOICE_ERROR_TITLE)
           return
         }
         starting.current = true
@@ -60,7 +61,7 @@ export default function CoderPage() {
           phase = 'asr'
           const { candidateResume, jobDescription, domainKeywords } = useSettingsStore.getState()
           const prompt = buildTranscriptionPrompt({ candidateResume, jobDescription, domainKeywords })
-          await window.api.startTranscription(dashscopeApiKey, prompt ? { prompt } : undefined)
+          await window.api.startTranscription(voiceKey, prompt ? { prompt } : undefined)
           if (request !== operation.current) return
           setIsTranscribing(true)
           setErrorMessage(null)

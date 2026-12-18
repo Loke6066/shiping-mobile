@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react'
-import { Mic } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, Copy, Mic } from 'lucide-react'
+import { toast } from 'sonner'
 import { useTranscriptionStore } from '@/lib/store/transcription'
 
 export function TranscriptionBar() {
   const { isTranscribing, transcriptionText } = useTranscriptionStore()
+  const [copied, setCopied] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -13,9 +15,22 @@ export function TranscriptionBar() {
 
   if (!isTranscribing && !transcriptionText) return null
 
+  const handleCopy = async () => {
+    const clean = transcriptionText.trim()
+    if (!clean) return
+    try {
+      await window.api.writeClipboardText(clean)
+      setCopied(true)
+      toast.success('Copied to clipboard')
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      toast.error('Clipboard copy failed')
+    }
+  }
+
   return (
     <div className="absolute top-10 left-0 right-0 px-6 pb-2 z-10">
-      <div className="flex items-start gap-2 bg-app-panel rounded-lg pl-2 pr-0 py-1">
+      <div className="flex items-start gap-2 bg-app-panel rounded-lg px-2 py-1">
         {isTranscribing && <Mic className="w-4 h-4 mt-0.5 flex-shrink-0 opacity-70" />}
         <div
           ref={scrollRef}
@@ -23,6 +38,16 @@ export function TranscriptionBar() {
         >
           {transcriptionText || (isTranscribing ? 'Listening for speech...' : '')}
         </div>
+        {transcriptionText.trim() && (
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            title="Copy transcribed text"
+            className="mt-0.5 shrink-0 rounded p-1 text-app-muted-fg hover:bg-[var(--app-hover-bg)] hover:text-app-panel-fg cursor-pointer"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+          </button>
+        )}
       </div>
     </div>
   )

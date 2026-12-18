@@ -1,33 +1,58 @@
 import { useSettingsStore } from '@/lib/store/settings'
 import { isMac, isMobileStandalone } from '@/lib/utils/env'
+import {
+  getAndroidAudioCaptureMode,
+  hasNativePlugin,
+  startNativeAudio
+} from '@/lib/native-bridge'
 import type { AudioSource, ConversationAudioMode } from '../../../shared/conversation'
 
 const streams: MediaStream[] = []
 const processors: ScriptProcessorNode[] = []
 let audioContext: AudioContext | null = null
+let nativeStop: (() => Promise<void>) | null = null
 let stopping = false
 let generation = 0
 
-function sendPCM(float32: Float32Array, source: AudioSource): void {
-  const int16 = new Int16Array(float32.length)
-  for (let i = 0; i < float32.length; i++) {
-    const sample = Math.max(-1, Math.min(1, float32[i]))
+function downsampleTo16k(float32: Float32Array, inputRate: number): Float32Array {
+  if (!inputRate || inputRate === 16000) return float32
+  const ratio = inputRate / 16000
+  const outLen = Math.max(1, Math.floor(float32.length / ratio))
+  const out = new Float32Array(outLen)
+  for (let i = 0; i < outLen; i++) {
+    const idx = Math.min(float32.length - 1, Math.floor(i * ratio))
+    out[i] = float32[idx]
+  }
+  return out
+}
+
+function sendPCM(float32: Float32Array, source: AudioSource, inputRate = 16000): void {
+  const resampled = downsampleTo16k(float32, inputRate)
+  const int16 = new Int16Array(resampled.length)
+  for (let i = 0; i < resampled.length; i++) {
+    const sample = Math.max(-1, Math.min(1, resampled[i]))
     int16[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff
   }
   window.api.sendTranscriptionAudioChunk(int16.buffer, source)
 }
+
 async function openMicrophone(deviceId: string, ownSpeech = false): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({
     audio: {
       ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-      ...(ownSpeech ? { echoCancellation: true, noiseSuppression: true } : {})
+      // Only enable echo cancellation for user's own mic in dual mode;
+      // keeping it off for speaker pickup lets phone/laptop YouTube audio pass through cleanly.
+      echoCancellation: ownSpeech,
+      noiseSuppression: ownSpeech,
+      autoGainControl: !ownSpeech
     },
     video: false
   })
 }
+
 async function openSystem(): Promise<MediaStream> {
   if (isMobileStandalone || !navigator.mediaDevices?.getDisplayMedia) {
-    return openMicrophone('', true)
+    return openMicrophone('', false)
   }
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
   stream.getVideoTracks().forEach((track) => track.stop())
@@ -42,7 +67,7 @@ async function openSystem(): Promise<MediaStream> {
 export async function startAudioCapture(options?: {
   mode: ConversationAudioMode
 }): Promise<AudioSource[]> {
-  stopAudioCapture()
+  await stopAudioCapture()
   stopping = false
   const current = ++generation
   const { audioInputDeviceId, audioOutputDeviceId, conversationMicrophoneDeviceId } =
@@ -52,6 +77,36 @@ export async function startAudioCapture(options?: {
       ? ['system', 'microphone']
       : [options.mode]
     : ['system']
+
+  // On Android APK with native plugin, use Android AudioRecord / AudioPlaybackCapture directly
+  // so WebView getUserMedia / AudioContext restrictions never block capture.
+  if (isMobileStandalone && hasNativePlugin()) {
+    try {
+      const nativeMode = getAndroidAudioCaptureMode()
+      const stopFn = await startNativeAudio(
+        nativeMode,
+        (pcmBuf) => {
+          if (current !== generation || stopping) return
+          window.api.sendTranscriptionAudioChunk(pcmBuf, 'system')
+        },
+        (msg) => {
+          console.error('Native audio error:', msg)
+          void stopAudioCapture()
+          void window.api.reportListenFailure(msg)
+          void window.api.stopTranscription()
+        }
+      )
+      if (current !== generation) {
+        await stopFn()
+        throw new Error('Audio capture canceled')
+      }
+      nativeStop = stopFn
+      return ['system']
+    } catch (err) {
+      throw captureFailure(err, 'microphone')
+    }
+  }
+
   try {
     if (
       options?.mode === 'dual' &&
@@ -61,6 +116,9 @@ export async function startAudioCapture(options?: {
       throw new Error('Speaker source and your microphone cannot use the same device')
     }
     audioContext = new AudioContext({ sampleRate: 16000 })
+    if (audioContext.state === 'suspended') {
+      await audioContext.resume()
+    }
     if (audioOutputDeviceId && 'setSinkId' in audioContext) {
       try {
         await (
@@ -103,12 +161,14 @@ export async function startAudioCapture(options?: {
       for (const track of stream.getAudioTracks())
         track.addEventListener('ended', () => {
           if (stopping || current !== generation) return
-          stopAudioCapture()
+          void stopAudioCapture()
           void window.api.stopTranscription()
         })
       const node = audioContext!.createMediaStreamSource(new MediaStream(stream.getAudioTracks()))
       const processor = audioContext!.createScriptProcessor(2048, 1, 1)
-      processor.onaudioprocess = (event) => sendPCM(event.inputBuffer.getChannelData(0), source)
+      const actualRate = audioContext!.sampleRate || 16000
+      processor.onaudioprocess = (event) =>
+        sendPCM(event.inputBuffer.getChannelData(0), source, actualRate)
       // Keep the processing graph alive without feeding either input back to speakers.
       const mute = audioContext!.createGain()
       mute.gain.value = 0
@@ -119,17 +179,11 @@ export async function startAudioCapture(options?: {
     }
     return sources
   } catch (error) {
-    if (current === generation) stopAudioCapture()
+    if (current === generation) void stopAudioCapture()
     throw error
   }
 }
 
-/**
- * The message for a capture that failed to start. System audio is taken from a
- * screen capture, so on macOS it needs 屏幕与系统音频录制, granted to this app
- * and in effect only after a restart. The error itself is appended: in a
- * packaged app it is the only clue a user's report can carry.
- */
 export function describeCaptureError(failure: string, err: unknown): string {
   const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
   const source = (err as { source?: AudioSource } | null)?.source
@@ -147,9 +201,14 @@ function captureFailure(error: unknown, source: AudioSource): Error {
   return Object.assign(failure, { source })
 }
 
-export function stopAudioCapture(): void {
+export async function stopAudioCapture(): Promise<void> {
   stopping = true
   generation++
+  if (nativeStop) {
+    const fn = nativeStop
+    nativeStop = null
+    await fn().catch(() => undefined)
+  }
   for (const processor of processors) {
     processor.onaudioprocess = null
     processor.disconnect()

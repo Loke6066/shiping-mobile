@@ -1,4 +1,6 @@
-import { FileText, Lightbulb, Lock, Mic, MicOff, OctagonX, PointerOff, ShieldCheck, Unlock } from 'lucide-react'
+import { useEffect } from 'react'
+import { FileText, Lightbulb, Lock, Mic, MicOff, OctagonX, PointerOff, Radio, ShieldCheck, Unlock } from 'lucide-react'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import ShortcutRenderer from '@/components/ShortcutRenderer'
 import { useAppStore } from '@/lib/store/app'
@@ -6,6 +8,13 @@ import { useSettingsStore, type HintMode } from '@/lib/store/settings'
 import { useShortcutsStore } from '@/lib/store/shortcuts'
 import { useTranscriptionStore } from '@/lib/store/transcription'
 import { useConversationStore } from '@/lib/store/conversation'
+import {
+  getNativeStreamStatus,
+  hasNativePlugin,
+  startNativeStreamServer,
+  stopNativeStreamServer,
+  writeNativeClipboard
+} from '@/lib/native-bridge'
 import { isMobileStandalone } from '@/lib/utils/env'
 import { toggleHintMode, toggleListening } from './listening'
 
@@ -22,7 +31,55 @@ export function ConversationStatusBar({
   resumeOpen: boolean
   onToggleResume: () => void
 }) {
-  const { ignoreMouse } = useAppStore()
+  const { ignoreMouse, nativeStreamStatus, setNativeStreamStatus } = useAppStore()
+  const showMobileStream = isMobileStandalone && hasNativePlugin()
+
+  useEffect(() => {
+    if (!showMobileStream) return
+    let mounted = true
+    const sync = () => {
+      void getNativeStreamStatus()
+        .then((s) => {
+          if (mounted && s) setNativeStreamStatus(s)
+        })
+        .catch(() => undefined)
+    }
+    sync()
+    const timer = setInterval(sync, 5000)
+    return () => {
+      mounted = false
+      clearInterval(timer)
+    }
+  }, [showMobileStream, setNativeStreamStatus])
+
+  const toggleMobileStream = async () => {
+    if (nativeStreamStatus?.running) {
+      await stopNativeStreamServer()
+      setNativeStreamStatus({
+        running: false,
+        viewers: 0,
+        port: 8585,
+        tailscaleIp: '',
+        ips: []
+      })
+      toast.info('Hints stream (:8585) stopped')
+      return
+    }
+    try {
+      const status = await startNativeStreamServer(8585)
+      if (!status) return
+      setNativeStreamStatus(status)
+      const ip = status.tailscaleIp || status.ips[0] || ''
+      if (ip) {
+        await writeNativeClipboard(ip).catch(() => false)
+        toast.success(`Hints Stream ON (:8585) — IP ${ip} copied for rec.pyw`)
+      } else {
+        toast.success('Hints Stream ON (:8585) — connect Tailscale to share IP')
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to start stream server')
+    }
+  }
   const { shortcuts } = useShortcutsStore()
   const hintMode = useSettingsStore((state) => state.conversationHintMode)
   const audioMode = useSettingsStore((state) => state.conversationAudioMode)
@@ -147,6 +204,25 @@ export function ConversationStatusBar({
         <FileText className="size-3" />
         Resume &amp; JD{hasResumeContext ? ' ✓' : ''}
       </button>
+
+      {showMobileStream && (
+        <button
+          type="button"
+          className={cn(
+            'ml-auto flex items-center gap-1 cursor-pointer rounded px-1.5 py-0.5',
+            nativeStreamStatus?.running
+              ? 'bg-emerald-500/20 text-emerald-300'
+              : 'opacity-80 hover:opacity-100'
+          )}
+          title="Stream Hints panel (port 8585) for rec.pyw over Tailscale"
+          onClick={() => void toggleMobileStream()}
+        >
+          <Radio className={cn('size-3', nativeStreamStatus?.running && 'animate-pulse')} />
+          {nativeStreamStatus?.running
+            ? nativeStreamStatus.tailscaleIp || nativeStreamStatus.ips[0] || ':8585 ON'
+            : 'Stream :8585'}
+        </button>
+      )}
 
       {!isMobileStandalone && audioMode === 'system' && (
         <span

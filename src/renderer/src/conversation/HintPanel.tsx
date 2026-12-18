@@ -23,8 +23,17 @@ import { useShortcutsStore } from '@/lib/store/shortcuts'
 import { useTranscriptionStore } from '@/lib/store/transcription'
 import { useConversationStore } from '@/lib/store/conversation'
 import { useAutoScroll } from '@/lib/use-auto-scroll'
+import { updateNativeHintsView } from '@/lib/native-bridge'
 import { NO_REPLY, splitTeleprompterLines, type HintCard } from '../../../shared/conversation'
 import { startListening } from './listening'
+
+function escapeHtmlText(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+}
 
 /** What one page of scrolling keeps of the previous page, so the eye finds its place */
 const PAGE_OVERLAP = 120
@@ -40,6 +49,8 @@ export function HintPanel() {
   const transcriptHidden = useSettingsStore((state) => state.conversationTranscriptHidden)
   const teleprompterMode = useSettingsStore((state) => state.teleprompterMode)
   const autoScrollEnabled = useAppStore((state) => state.autoScrollEnabled)
+  const nativeStreamStatus = useAppStore((state) => state.nativeStreamStatus)
+  const theme = useSettingsStore((state) => state.theme)
   const autoScrollSpeed = useSettingsStore((state) => state.autoScrollSpeed)
   const updateSetting = useSettingsStore((state) => state.updateSetting)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -50,6 +61,51 @@ export function HintPanel() {
     null
   )
   const [autoScrollResetKey, setAutoScrollResetKey] = useState(0)
+
+  // Stream ONLY the Hints panel (Screenshot 2 crop) to the Android :8585 MJPEG server for rec.pyw
+  useEffect(() => {
+    if (!nativeStreamStatus?.running) return
+    const pushFrame = () => {
+      const panel = panelRef.current
+      const maxScroll = panel ? Math.max(0, panel.scrollHeight - panel.clientHeight) : 0
+      const scrollRatio = panel && maxScroll > 0 ? panel.scrollTop / maxScroll : 0
+      const html =
+        hints.length === 0
+          ? `<div class="empty">Start Listening or paste a question to see Hints here</div>`
+          : hints
+              .map((card) => {
+                const art = cardRefs.current.get(card.id)
+                const qText = art?.querySelector('[data-hint-q]')?.textContent?.trim() || ''
+                const bodyEl = art?.querySelector('[data-hint-body]')
+                const bodyHtml = bodyEl
+                  ? bodyEl.innerHTML
+                  : card.text
+                    ? `<p>${escapeHtmlText(card.text)}</p>`
+                    : `<p>${card.status === 'streaming' ? 'Generating...' : ''}</p>`
+                return `<div class="hint-card">${qText ? `<div class="hint-q">${escapeHtmlText(qText)}</div>` : ''}${bodyHtml}</div>`
+              })
+              .join('')
+      void updateNativeHintsView({
+        html,
+        dark: theme !== 'light',
+        scrollRatio
+      }).catch(() => undefined)
+    }
+
+    const timer = setTimeout(pushFrame, 120)
+    const panel = panelRef.current
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null
+    const onScroll = () => {
+      if (scrollTimer) clearTimeout(scrollTimer)
+      scrollTimer = setTimeout(pushFrame, 120)
+    }
+    panel?.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      clearTimeout(timer)
+      if (scrollTimer) clearTimeout(scrollTimer)
+      panel?.removeEventListener('scroll', onScroll)
+    }
+  }, [nativeStreamStatus?.running, hints, theme, teleprompterLinesRead, teleprompterMode])
 
   const latestCard = hints.at(-1)
   const autoScrollPaused =
@@ -328,7 +384,11 @@ function HintCardView({ card, ref }: { card: HintCard; ref: (el: HTMLElement | n
       onMouseLeave={() => setFocusedHintId(null)}
     >
       <div className="mb-1 flex items-center gap-2 text-[11px] text-app-muted-fg select-none">
-        {question && <span className="min-w-0 truncate">“{question}”</span>}
+        {question && (
+          <span data-hint-q="" className="min-w-0 truncate">
+            “{question}”
+          </span>
+        )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
@@ -363,30 +423,35 @@ function HintCardView({ card, ref }: { card: HintCard; ref: (el: HTMLElement | n
         </details>
       )}
       {card.text &&
-        card.status !== 'waiting' &&
-        (teleprompterMode && lines.length > 0 ? (
-          <div className="space-y-1">
-            {lines.map((line, index) => {
-              const dimmed = index < readCount
-              const active = index === readCount
-              return (
-                <div
-                  key={index}
-                  onClick={() => setTeleprompterLine(card.id, index === readCount ? index + 1 : index)}
-                  className={cn(
-                    'cursor-pointer rounded px-1.5 py-0.5 transition-opacity',
-                    dimmed && 'opacity-30',
-                    active && 'border-l-2 border-emerald-400 bg-white/5'
-                  )}
-                >
-                  <MarkdownRenderer>{line}</MarkdownRenderer>
-                </div>
-              )
-            })}
+        card.status !== 'waiting' && (
+          <div data-hint-body="">
+            {teleprompterMode && lines.length > 0 ? (
+              <div className="space-y-1">
+                {lines.map((line, index) => {
+                  const dimmed = index < readCount
+                  const active = index === readCount
+                  return (
+                    <div
+                      key={index}
+                      onClick={() =>
+                        setTeleprompterLine(card.id, index === readCount ? index + 1 : index)
+                      }
+                      className={cn(
+                        'cursor-pointer rounded px-1.5 py-0.5 transition-opacity',
+                        dimmed && 'opacity-30',
+                        active && 'border-l-2 border-emerald-400 bg-white/5'
+                      )}
+                    >
+                      <MarkdownRenderer>{line}</MarkdownRenderer>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <MarkdownRenderer>{card.text}</MarkdownRenderer>
+            )}
           </div>
-        ) : (
-          <MarkdownRenderer>{card.text}</MarkdownRenderer>
-        ))}
+        )}
       {card.status === 'error' && (
         <p className="text-sm break-words text-red-400">Generation failed: {card.error}</p>
       )}
@@ -397,7 +462,13 @@ function HintCardView({ card, ref }: { card: HintCard; ref: (el: HTMLElement | n
 function EmptyState() {
   const navigate = useNavigate()
   const { shortcuts } = useShortcutsStore()
-  const dashscopeApiKey = useSettingsStore((state) => state.dashscopeApiKey)
+  const hasVoiceKey = useSettingsStore((state) =>
+    Boolean(
+      state.dashscopeApiKey.trim() ||
+        state.apiProfiles.some((p) => p.apiKey?.trim().startsWith('gsk_')) ||
+        state.apiKey?.trim().startsWith('gsk_')
+    )
+  )
   const hintMode = useSettingsStore((state) => state.conversationHintMode)
   const isTranscribing = useTranscriptionStore((state) => state.isTranscribing)
   const hasUtterances = useConversationStore((state) => state.utterances.length > 0)
@@ -409,7 +480,7 @@ function EmptyState() {
   )
 
   let content: ReactNode
-  if (!dashscopeApiKey) {
+  if (!hasVoiceKey) {
     content = (
       <>
         <p>Live Mode uses speech recognition to listen to the speaker. Please add a Voice API Key first.</p>

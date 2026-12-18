@@ -5,6 +5,18 @@ import { useConversationStore } from '@/lib/store/conversation'
 import { describeCaptureError, startAudioCapture, stopAudioCapture } from '@/lib/audio-capture'
 import { buildTranscriptionPrompt } from '../../../shared/interview-profile'
 
+export function resolveVoiceKey(): string {
+  const s = useSettingsStore.getState()
+  const direct = (s.dashscopeApiKey || '').trim()
+  if (direct) return direct
+  const w = typeof window !== 'undefined' ? (window as unknown as { electron?: unknown; Capacitor?: unknown }) : null
+  const mobile = Boolean(w && (!w.electron || w.Capacitor))
+  if (!mobile) return ''
+  const profileGroq = s.apiProfiles?.find((p) => p.apiKey?.trim().startsWith('gsk_'))?.apiKey?.trim()
+  if (profileGroq) return profileGroq
+  return s.apiKey?.trim().startsWith('gsk_') ? s.apiKey.trim() : ''
+}
+
 /**
  * Listening to the other side: the audio is captured here and recognised in
  * main (`purpose: 'conversation'`), which turns each sentence into the
@@ -19,17 +31,19 @@ export async function startListening(): Promise<void> {
   const request = ++operation
   starting = true
   const {
-    dashscopeApiKey,
     conversationSilenceMs,
     conversationAudioMode,
     candidateResume,
     jobDescription,
     domainKeywords
   } = useSettingsStore.getState()
+  const voiceKey = resolveVoiceKey()
   const { setErrorMessage } = useConversationStore.getState()
-  if (!dashscopeApiKey) {
+  if (!voiceKey) {
     starting = false
-    setErrorMessage('Please enter a Voice API Key in Settings → Voice before listening')
+    const msg = 'Please enter a Groq API Key (gsk_...) in Settings → Voice before listening'
+    setErrorMessage(msg)
+    toast.error(msg)
     return
   }
   let phase: 'capture' | 'asr' = 'asr'
@@ -41,7 +55,7 @@ export async function startListening(): Promise<void> {
     if (request !== operation) return
     phase = 'asr'
     const prompt = buildTranscriptionPrompt({ candidateResume, jobDescription, domainKeywords })
-    await window.api.startTranscription(dashscopeApiKey, {
+    await window.api.startTranscription(voiceKey, {
       purpose: 'conversation',
       sources,
       maxSentenceSilence: conversationSilenceMs,

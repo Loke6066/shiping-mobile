@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ClipboardPaste, CornerDownLeft, Mic, X } from 'lucide-react'
+import { ClipboardPaste, Copy, CornerDownLeft, Mic, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useAppStore } from '@/lib/store/app'
@@ -123,18 +124,34 @@ export function QuestionClipboardBar() {
             Paste
           </button>
           {draftQuestion && (
-            <button
-              type="button"
-              aria-label="Clear question"
-              className="flex items-center gap-0.5 rounded px-1.5 py-0.5 hover:bg-[var(--app-hover-bg)] hover:text-app-panel-fg cursor-pointer"
-              onClick={() => {
-                setDraftQuestion('')
-                textareaRef.current?.focus()
-              }}
-            >
-              <X className="size-3" />
-              Clear
-            </button>
+            <>
+              <button
+                type="button"
+                aria-label="Copy question"
+                className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--app-hover-bg)] hover:text-app-panel-fg cursor-pointer"
+                onClick={() => {
+                  void window.api
+                    .writeClipboardText(draftQuestion)
+                    .then(() => toast.success('Copied to clipboard'))
+                    .catch(() => toast.error('Clipboard copy failed'))
+                }}
+              >
+                <Copy className="size-3" />
+                Copy
+              </button>
+              <button
+                type="button"
+                aria-label="Clear question"
+                className="flex items-center gap-0.5 rounded px-1.5 py-0.5 hover:bg-[var(--app-hover-bg)] hover:text-app-panel-fg cursor-pointer"
+                onClick={() => {
+                  setDraftQuestion('')
+                  textareaRef.current?.focus()
+                }}
+              >
+                <X className="size-3" />
+                Clear
+              </button>
+            </>
           )}
         </div>
       </div>

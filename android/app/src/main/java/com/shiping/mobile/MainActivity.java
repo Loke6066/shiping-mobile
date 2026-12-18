@@ -2,6 +2,7 @@ package com.shiping.mobile;
 
 import android.Manifest;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
 import androidx.activity.EdgeToEdge;
@@ -16,6 +17,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(ShipingNativePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -23,10 +25,12 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void requestNeededPermissions() {
-        String[] desired = new String[] {
-            Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.CAMERA
-        };
+        List<String> desired = new ArrayList<>();
+        desired.add(Manifest.permission.RECORD_AUDIO);
+        desired.add(Manifest.permission.CAMERA);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            desired.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
         List<String> missing = new ArrayList<>();
         for (String perm : desired) {
             if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {

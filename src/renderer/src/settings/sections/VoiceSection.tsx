@@ -8,6 +8,12 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { useSettingsStore } from '@/lib/store/settings'
+import { isMobileStandalone } from '@/lib/utils/env'
+import {
+  getAndroidAudioCaptureMode,
+  hasNativePlugin,
+  setAndroidAudioCaptureMode
+} from '@/lib/native-bridge'
 import { Advanced, Field, SecretInput, SettingsCard } from '../components'
 
 /** Speech recognition, shared by both modes: 截图模式 attaches it, 对话模式 is built on it */
@@ -15,6 +21,7 @@ export function VoiceSection() {
   const { dashscopeApiKey, audioInputDeviceId, audioOutputDeviceId, updateSetting } =
     useSettingsStore()
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([])
+  const [androidMode, setAndroidMode] = useState<'mic' | 'internal'>(() => getAndroidAudioCaptureMode())
 
   useEffect(() => {
     const loadDevices = async () => {
@@ -56,35 +63,58 @@ export function VoiceSection() {
           />
         </Field>
 
-        <Field
-          label="Speaker Audio Source"
-          note="Captures system audio (other party in meetings) by default, or select a virtual audio input device"
-        >
-          <Select
-            value={audioInputDeviceId || 'system'}
-            onValueChange={(val) =>
-              updateSetting('audioInputDeviceId', val === 'system' ? '' : val)
-            }
+        {isMobileStandalone && hasNativePlugin() ? (
+          <Field
+            label="Android Audio Capture"
+            note="Use Phone Mic to hear YouTube/calls played on your speaker, or Internal Audio (Android 10+) to capture directly inside apps"
           >
-            <SelectTrigger className="w-60 shrink-0 bg-white">
-              <SelectValue placeholder="System Audio (Default)" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="system">System Audio (Default)</SelectItem>
-              {audioDevices
-                .filter((d) => d.kind === 'audioinput' && d.deviceId)
-                .map((d) => (
-                  <SelectItem key={d.deviceId} value={d.deviceId}>
-                    {d.label || d.deviceId}
-                  </SelectItem>
-                ))}
-              {audioInputDeviceId &&
-                !audioDevices.some((d) => d.deviceId === audioInputDeviceId) && (
-                  <SelectItem value={audioInputDeviceId}>{audioInputDeviceId} (Saved)</SelectItem>
-                )}
-            </SelectContent>
-          </Select>
-        </Field>
+            <Select
+              value={androidMode}
+              onValueChange={(val: 'mic' | 'internal') => {
+                setAndroidMode(val)
+                setAndroidAudioCaptureMode(val)
+              }}
+            >
+              <SelectTrigger className="w-60 shrink-0 bg-white">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="mic">Phone Mic (Speaker / YouTube)</SelectItem>
+                <SelectItem value="internal">Phone Internal Audio (Android 10+)</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+        ) : (
+          <Field
+            label="Speaker Audio Source"
+            note="Captures system audio (other party in meetings) by default, or select a virtual audio input device"
+          >
+            <Select
+              value={audioInputDeviceId || 'system'}
+              onValueChange={(val) =>
+                updateSetting('audioInputDeviceId', val === 'system' ? '' : val)
+              }
+            >
+              <SelectTrigger className="w-60 shrink-0 bg-white">
+                <SelectValue placeholder="System Audio (Default)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="system">System Audio (Default)</SelectItem>
+                {audioDevices
+                  .filter((d) => d.kind === 'audioinput' && d.deviceId)
+                  .map((d) => (
+                    <SelectItem key={d.deviceId} value={d.deviceId}>
+                      {d.label || d.deviceId}
+                    </SelectItem>
+                  ))}
+                {audioInputDeviceId &&
+                  !audioDevices.some((d) => d.deviceId === audioInputDeviceId) && (
+                    <SelectItem value={audioInputDeviceId}>{audioInputDeviceId} (Saved)</SelectItem>
+                  )}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
 
         <Advanced defaultOpen={!!audioOutputDeviceId}>
           <Field

@@ -6,6 +6,7 @@ import {
   countWords,
   DEFAULT_AUTO_COOLDOWN_MS,
   isBackchannelOrFiller,
+  isUnwantedAutoClipboardText,
   looksLikeQuestion,
   NO_REPLY,
   shouldTriggerAutoQuestion,
@@ -15,6 +16,7 @@ import {
   type HintMode,
   type Utterance
 } from '../../../shared/conversation'
+import { readNativeClipboard, writeNativeClipboard } from './native-bridge'
 import { buildInterviewContextPrompt } from '../../../shared/interview-profile'
 import { estimateTokens, type KnowledgeDoc, type KnowledgeImportResult, type KnowledgePatch } from '../../../shared/knowledge'
 import { buildRequestHeaders } from '../../../shared/request-headers'
@@ -34,8 +36,8 @@ const GROQ_ASR_URL = 'https://api.groq.com/openai/v1/audio/transcriptions'
 const GROQ_ASR_MODEL = 'whisper-large-v3-turbo'
 const GROQ_SAMPLE_RATE = 16000
 const GROQ_BYTES_PER_SECOND = GROQ_SAMPLE_RATE * 2
-const GROQ_SPEECH_RMS = 250
-const GROQ_MIN_BUFFER_RMS = 180
+const GROQ_SPEECH_RMS = 85
+const GROQ_MIN_BUFFER_RMS = 65
 const GROQ_MIN_AUDIO_BYTES = Math.floor(GROQ_BYTES_PER_SECOND * 0.25)
 const GROQ_MAX_SEGMENT_BYTES = GROQ_BYTES_PER_SECOND * 12
 const GROQ_PREROLL_CHUNKS = 5
@@ -126,6 +128,41 @@ export function createStandaloneMobileApi(): MainAPI {
     domainKeywords: '',
     externalKnowledge: { ...DEFAULT_EXTERNAL_KNOWLEDGE, modes: [] },
     dashscopeApiKey: ''
+  }
+
+  try {
+    const rawSettings = localStorage.getItem('interview-coder-settings')
+    if (rawSettings) {
+      const parsed = JSON.parse(rawSettings) as { state?: Partial<AppSettings> }
+      if (parsed?.state && typeof parsed.state === 'object') {
+        Object.assign(runtimeSettings, parsed.state)
+      }
+    }
+  } catch {
+    // ignore corrupt persisted settings
+  }
+
+  function resolveGroqApiKey(explicitKey: string): string {
+    const direct = explicitKey.trim()
+    if (direct.startsWith('gsk_')) return direct
+    const ds = runtimeSettings.dashscopeApiKey.trim()
+    if (ds.startsWith('gsk_')) return ds
+    const fromProfile = runtimeSettings.apiProfiles.find((p) => p.apiKey?.trim().startsWith('gsk_'))?.apiKey?.trim()
+    if (fromProfile) return fromProfile
+    const flat = runtimeSettings.apiKey?.trim() || ''
+    if (flat.startsWith('gsk_')) return flat
+    return ''
+  }
+
+  async function writeClipboardBestEffort(text: string): Promise<void> {
+    const clean = text.trim()
+    if (!clean) return
+    try {
+      if (await writeNativeClipboard(clean)) return
+      await navigator.clipboard?.writeText?.(clean)
+    } catch {
+      // Clipboard write may fail when app is backgrounded
+    }
   }
 
   const appState: AppState = {
@@ -247,6 +284,7 @@ export function createStandaloneMobileApi(): MainAPI {
   }
 
   // ---- Conversation / Live Mode Engine ----
+  const QUESTION_MIN_CHARS = 3
   let utterances: Utterance[] = []
   let hints: HintCard[] = []
   let nextUtteranceId = 1
@@ -254,12 +292,73 @@ export function createStandaloneMobileApi(): MainAPI {
   let hintedUpTo = 0
   let autoCooldownUntil = 0
   let autoCooldownToId = 0
+  const ignoredAutoUtteranceIds = new Set<number>()
+  let statementTimer: ReturnType<typeof setTimeout> | null = null
+  const autoHintMeta = new Map<number, { startedAt: number; hadQuestion: boolean }>()
   const hintStreams = new Map<number, AbortController>()
   const hintGenerations = new Map<number, number>()
 
+  function autoCooldownMs(): number {
+    const raw = (runtimeSettings as { conversationAutoCooldownMs?: unknown }).conversationAutoCooldownMs
+    if (raw === undefined || raw === null) return DEFAULT_AUTO_COOLDOWN_MS
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) ? Math.max(0, parsed) : DEFAULT_AUTO_COOLDOWN_MS
+  }
+
+  function isDuringAutoCooldown(utteranceId: number): boolean {
+    if (runtimeSettings.conversationHintMode !== 'auto') return false
+    if (ignoredAutoUtteranceIds.has(utteranceId)) return true
+    return autoCooldownUntil > 0 && Date.now() < autoCooldownUntil && utteranceId > autoCooldownToId
+  }
+
+  function answeredCard(card: HintCard): boolean {
+    return card.status !== 'stopped' && !card.text.includes(NO_REPLY)
+  }
+
+  function convMinChars(): number {
+    return runtimeSettings.conversationMinChars || 1
+  }
+
+  function enoughToAnswer(text: string): boolean {
+    const needed = looksLikeQuestion(text) ? Math.min(convMinChars(), QUESTION_MIN_CHARS) : convMinChars()
+    return countMeaningfulChars(text) >= needed
+  }
+
+  function shouldIgnoreAutoUtterance(text: string): boolean {
+    if (isBackchannelOrFiller(text) || !enoughToAnswer(text)) return true
+    if (runtimeSettings.conversationAutoLockReading && hints.some(answeredCard)) {
+      const hasCjk = /[\u4e00-\u9fff]/.test(text)
+      if (!hasCjk && !looksLikeQuestion(text) && countWords(text) < 5) return true
+    }
+    return false
+  }
+
+  function clearStatementWait() {
+    if (statementTimer) clearTimeout(statementTimer)
+    statementTimer = null
+  }
+
   function resetConvTimers() {
+    clearStatementWait()
     autoCooldownUntil = 0
     autoCooldownToId = 0
+    ignoredAutoUtteranceIds.clear()
+    autoHintMeta.clear()
+  }
+
+  function mergeableRecentAutoCard(utterance: Utterance): HintCard | undefined {
+    if (autoCooldownMs() > 0 && Date.now() < autoCooldownUntil) return undefined
+    const windowMs = Number(runtimeSettings.conversationMergeWindowMs) || 0
+    if (windowMs <= 0) return undefined
+    const last = hints.at(-1)
+    if (!last || last.source !== 'auto') return undefined
+    if (last.toId >= utterance.id) return undefined
+    const meta = autoHintMeta.get(last.id)
+    if (!meta || Date.now() - meta.startedAt > windowMs) return undefined
+    if (!shouldTriggerAutoQuestion(utterance.text)) return undefined
+    if (last.status === 'streaming') return last
+    if (!meta.hadQuestion) return last
+    return undefined
   }
 
   function buildHintMessages(fromId: number, toId: number, previous?: string): ModelMessage[] {
@@ -311,8 +410,8 @@ export function createStandaloneMobileApi(): MainAPI {
       latencyMs: undefined
     })
     hintedUpTo = Math.max(hintedUpTo, toId)
-    if (source === 'auto' && runtimeSettings.conversationAutoCooldownMs > 0) {
-      autoCooldownUntil = Date.now() + runtimeSettings.conversationAutoCooldownMs
+    if (source === 'auto' && autoCooldownMs() > 0) {
+      autoCooldownUntil = Date.now() + autoCooldownMs()
       autoCooldownToId = Math.max(autoCooldownToId, toId)
     }
     emit('conversation-hint', { ...card })
@@ -363,6 +462,7 @@ export function createStandaloneMobileApi(): MainAPI {
       emit('conversation-notice', 'Please enter or paste a question first')
       return false
     }
+    clearStatementWait()
     emit('conversation-draft-updated', '')
 
     const unhinted = utterances.filter((u) => u.source !== 'microphone' && u.id > hintedUpTo)
@@ -391,14 +491,20 @@ export function createStandaloneMobileApi(): MainAPI {
     return true
   }
 
+  function collectManualPendingSpeech(upToId: number): string {
+    return utterances
+      .filter((x) => x.source !== 'microphone' && x.id > hintedUpTo && x.id <= upToId)
+      .map((x) => x.text.trim())
+      .filter(Boolean)
+      .join(' ')
+  }
+
   function handleConversationSentence(text: string, final: boolean, source: AudioSource = 'system') {
     const trimmed = text.trim()
     if (!trimmed) return
-    const inCooldown =
-      runtimeSettings.conversationHintMode === 'auto' &&
-      source !== 'microphone' &&
-      autoCooldownUntil > 0 &&
-      Date.now() < autoCooldownUntil
+
+    const tentativeId = nextUtteranceId
+    const inCooldown = source !== 'microphone' && isDuringAutoCooldown(tentativeId)
 
     const u: Utterance = {
       id: nextUtteranceId++,
@@ -407,26 +513,72 @@ export function createStandaloneMobileApi(): MainAPI {
       source,
       ...(inCooldown ? { autoIgnored: true } : {})
     }
-    if (inCooldown) hintedUpTo = Math.max(hintedUpTo, u.id)
+    if (inCooldown) {
+      ignoredAutoUtteranceIds.add(u.id)
+      hintedUpTo = Math.max(hintedUpTo, u.id)
+    }
     utterances.push(u)
     emit('conversation-utterance', { ...u })
 
-    if (!final || source === 'microphone' || inCooldown) return
-    if (runtimeSettings.conversationHintMode !== 'auto') return
-    if (u.id <= hintedUpTo) return
-    if (isBackchannelOrFiller(trimmed) || countMeaningfulChars(trimmed) < (looksLikeQuestion(trimmed) ? 2 : runtimeSettings.conversationMinChars)) {
-      if (countWords(trimmed) < 3) hintedUpTo = u.id
+    if (!final || source === 'microphone') return
+
+    // In Manual mode: stage all recognized speech into Question Clipboard and mirror to OS clipboard
+    if (runtimeSettings.conversationHintMode !== 'auto') {
+      const manualSpeech = collectManualPendingSpeech(u.id)
+      if (manualSpeech) void writeClipboardBestEffort(manualSpeech)
+      return
+    }
+
+    if (inCooldown || u.id <= hintedUpTo) return
+
+    clearStatementWait()
+
+    if (shouldIgnoreAutoUtterance(trimmed)) {
+      const hasPendingSetup = utterances.some(
+        (x) =>
+          x.source !== 'microphone' &&
+          x.id > hintedUpTo &&
+          x.id < u.id &&
+          !shouldIgnoreAutoUtterance(x.text)
+      )
+      if (!hasPendingSetup) hintedUpTo = u.id
       return
     }
 
     const fromId = hintedUpTo + 1
-    const spanText = utterances
+    const pendingText = utterances
       .filter((x) => x.source !== 'microphone' && x.id >= fromId && x.id <= u.id)
       .map((x) => x.text.trim())
+      .filter(Boolean)
       .join(' ')
-    if (!shouldTriggerAutoQuestion(trimmed) && !shouldTriggerAutoQuestion(spanText)) return
+
+    // In Auto mode: ONLY trigger when an interview question starter/phrase is detected;
+    // otherwise keep waiting calmly in Question Clipboard and hold for multi-sentence merge.
+    if (!shouldTriggerAutoQuestion(trimmed) && !shouldTriggerAutoQuestion(pendingText)) {
+      if (!isUnwantedAutoClipboardText(pendingText)) {
+        void writeClipboardBestEffort(pendingText)
+      }
+      return
+    }
+
+    const mergeCard = mergeableRecentAutoCard(u)
+    if (mergeCard) {
+      hintStreams.get(mergeCard.id)?.abort()
+      hintStreams.delete(mergeCard.id)
+      const combinedText = utterances
+        .filter((x) => x.source !== 'microphone' && x.id >= mergeCard.fromId && x.id <= u.id)
+        .map((x) => x.text.trim())
+        .join(' ')
+      autoHintMeta.set(mergeCard.id, {
+        startedAt: Date.now(),
+        hadQuestion: shouldTriggerAutoQuestion(combinedText)
+      })
+      void runHintCard(mergeCard, mergeCard.fromId, u.id, 'auto')
+      return
+    }
 
     const card = createHintCard(fromId, u.id)
+    autoHintMeta.set(card.id, { startedAt: Date.now(), hadQuestion: true })
     void runHintCard(card, fromId, u.id, 'auto')
   }
 
@@ -644,8 +796,8 @@ export function createStandaloneMobileApi(): MainAPI {
     return typeof body?.text === 'string' ? body.text.trim() : ''
   }
 
-  async function transcribeGroqPcm(session: MobileGroqSession, pcm: Uint8Array): Promise<void> {
-    if (session.closed || pcm.byteLength < GROQ_MIN_AUDIO_BYTES) return
+  async function transcribeGroqPcm(session: MobileGroqSession, pcm: Uint8Array, finalFlush = false): Promise<void> {
+    if ((session.closed && !finalFlush) || pcm.byteLength < GROQ_MIN_AUDIO_BYTES) return
     if (pcm16Rms(pcm) < GROQ_MIN_BUFFER_RMS) return
     const wavBuf = encodeWavBytes(pcm)
     const form = new FormData()
@@ -663,15 +815,17 @@ export function createStandaloneMobileApi(): MainAPI {
         body: form,
         signal: AbortSignal.timeout(15_000)
       })
-      if (session.closed) return
+      if (session.closed && !finalFlush) return
       if (!res.ok) {
-        const msg =
-          res.status === 401 || res.status === 403
-            ? `Invalid Groq API Key (HTTP ${res.status}); check Settings → Voice`
-            : `Groq transcription failed (HTTP ${res.status})`
-        stopAllGroq()
-        emit('transcription-error', msg)
-        emit('transcription-stopped')
+        if (!session.closed) {
+          const msg =
+            res.status === 401 || res.status === 403
+              ? `Invalid Groq API Key (HTTP ${res.status}); check Settings → Voice`
+              : `Groq transcription failed (HTTP ${res.status})`
+          stopAllGroq()
+          emit('transcription-error', msg)
+          emit('transcription-stopped')
+        }
         return
       }
       const body = (await res.json()) as { text?: unknown; segments?: unknown }
@@ -682,6 +836,7 @@ export function createStandaloneMobileApi(): MainAPI {
       } else {
         asrAccumulatedText += (asrAccumulatedText ? ' ' : '') + text
         emit('transcription-text', { text: asrAccumulatedText, isPartial: false })
+        void writeClipboardBestEffort(asrAccumulatedText)
       }
     } catch {
       if (!session.closed) {
@@ -692,8 +847,9 @@ export function createStandaloneMobileApi(): MainAPI {
     }
   }
 
-  function flushGroq(session: MobileGroqSession): void {
-    if (!session.hasSpeech || session.chunks.length === 0 || session.voicedBytes < GROQ_MIN_AUDIO_BYTES) {
+  function flushGroq(session: MobileGroqSession, finalFlush = false): void {
+    const minVoiced = finalFlush ? Math.floor(GROQ_MIN_AUDIO_BYTES * 0.5) : GROQ_MIN_AUDIO_BYTES
+    if (!session.hasSpeech || session.chunks.length === 0 || session.voicedBytes < minVoiced) {
       session.chunks = []
       session.totalBytes = 0
       session.voicedBytes = 0
@@ -705,14 +861,14 @@ export function createStandaloneMobileApi(): MainAPI {
     session.totalBytes = 0
     session.voicedBytes = 0
     session.hasSpeech = false
-    session.pending = session.pending.then(() => transcribeGroqPcm(session, pcm))
+    session.pending = session.pending.then(() => transcribeGroqPcm(session, pcm, finalFlush))
   }
 
   function stopAllGroq(): void {
     for (const s of groqSessions.values()) {
       s.closed = true
       clearInterval(s.timer)
-      flushGroq(s)
+      flushGroq(s, true)
     }
     groqSessions.clear()
     appState.listening = null
@@ -971,10 +1127,13 @@ export function createStandaloneMobileApi(): MainAPI {
       emit('conversation-cleared')
     },
     readClipboardText: async () => {
+      const nativeText = await readNativeClipboard()
+      if (nativeText !== null) return nativeText
       if (navigator.clipboard?.readText) return navigator.clipboard.readText()
       throw new Error('Clipboard read unavailable')
     },
     writeClipboardText: async (text: string) => {
+      if (await writeNativeClipboard(text)) return
       await navigator.clipboard?.writeText?.(text)
     },
     reportListenFailure: async () => undefined,
@@ -1105,8 +1264,9 @@ export function createStandaloneMobileApi(): MainAPI {
 
     startTranscription: async (apiKey: string, options?: TranscriptionOptions) => {
       stopAllGroq()
-      if (!apiKey.trim().startsWith('gsk_')) {
-        throw new Error('Mobile APK supports Groq Whisper keys (gsk_...). Enter your Groq API Key in Settings → Voice.')
+      const resolvedKey = resolveGroqApiKey(apiKey)
+      if (!resolvedKey) {
+        throw new Error('Mobile APK supports Groq Whisper keys (gsk_...). Enter your Groq API Key in Settings → Voice or AI Models.')
       }
       asrPurpose = options?.purpose ?? 'screenshot'
       if (asrPurpose === 'screenshot') asrAccumulatedText = ''
@@ -1114,7 +1274,7 @@ export function createStandaloneMobileApi(): MainAPI {
       const sources: AudioSource[] = options?.sources?.length ? options.sources : ['system']
       for (const source of sources) {
         const session: MobileGroqSession = {
-          apiKey,
+          apiKey: resolvedKey,
           source,
           silenceMs,
           prompt: options?.prompt?.trim() || DEFAULT_GROQ_PROMPT,
