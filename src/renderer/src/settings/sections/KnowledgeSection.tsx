@@ -37,16 +37,17 @@ import { SettingsCard } from '../components'
 import { ExternalKnowledgeCard } from '../ExternalKnowledgeCard'
 
 const MODES: { mode: AppMode; label: string }[] = [
-  { mode: 'screenshot', label: '截图' },
-  { mode: 'conversation', label: '对话' }
+  { mode: 'screenshot', label: 'Screenshot' },
+  { mode: 'conversation', label: 'Live' }
 ]
 
 /** One toast for what came in, one per file that did not */
 function reportImport(result: KnowledgeImportResult) {
   const { added, failed } = result
-  if (added.length === 1) toast.success(`已导入「${added[0].name}」`)
-  else if (added.length > 1) toast.success(`已导入 ${added.length} 份资料`)
-  for (const { name, error } of failed) toast.error(`「${name}」导入失败`, { description: error })
+  if (added.length === 1) toast.success(`Imported "${added[0].name}"`)
+  else if (added.length > 1) toast.success(`Imported ${added.length} documents`)
+  for (const { name, error } of failed)
+    toast.error(`Failed to import "${name}"`, { description: error })
 }
 
 const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files')
@@ -96,9 +97,9 @@ export function KnowledgeSection() {
     const { doc: updated, error } = await window.api.reimportKnowledge(doc.id)
     if (updated) {
       replaceDoc(updated)
-      toast.success(`已从「${doc.source}」重新导入`)
+      toast.success(`Reimported from "${doc.source}"`)
     } else {
-      toast.error('重新导入失败', { description: error })
+      toast.error('Reimport failed', { description: error })
     }
   }
 
@@ -132,11 +133,11 @@ export function KnowledgeSection() {
   return (
     <>
       <div className="relative" {...dropHandlers}>
-        <SettingsCard Icon={LibraryBig} title="资料库">
+        <SettingsCard Icon={LibraryBig} title="Knowledge Base">
           <p className="-mt-2 mb-4 text-xs font-light">
-            导入简历、准备好的问答、笔记等资料，AI
-            作答时会优先参考；每份资料可以分别选择用于截图模式、对话模式。资料只保存在本机，但会随每次请求一起发给该模式使用的
-            AI 平台
+            Import your resume, prepared Q&As, or notes as priority context for AI answers, enabled
+            per mode. Documents are stored locally on your machine and sent with each request to your
+            configured AI provider.
           </p>
 
           <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -145,7 +146,7 @@ export function KnowledgeSection() {
               onClick={async () => handleImport(await window.api.pickKnowledgeFiles())}
             >
               <FileUp className="h-4 w-4" />
-              导入文件
+              Import File
             </Button>
             <Button
               size="sm"
@@ -154,17 +155,16 @@ export function KnowledgeSection() {
               onClick={() => setEditing('new')}
             >
               <Plus className="h-4 w-4" />
-              新建文本
+              New Note
             </Button>
             <span className="text-xs font-light">
-              支持
-              PDF、Word（.docx）、Markdown、TXT，也可以把文件拖到这里（选择弹窗可能被本窗口遮挡）
+              Supports PDF, Word (.docx), Markdown, TXT — or drag & drop files here
             </span>
           </div>
 
           {docs && docs.length === 0 && (
             <div className="rounded-md border border-dashed border-gray-400 px-4 py-6 text-center text-sm text-gray-600">
-              还没有资料。可以导入简历（PDF / Word），或把准备好的问答粘贴成一份文本
+              No documents yet. Import a resume (PDF / Word) or paste prepared Q&As as a note.
             </div>
           )}
 
@@ -189,7 +189,7 @@ export function KnowledgeSection() {
 
         {dragging && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg border-2 border-dashed border-blue-500 bg-blue-50/80 text-sm font-medium text-blue-700">
-            松开鼠标导入资料
+            Drop files to import
           </div>
         )}
 
@@ -209,18 +209,18 @@ export function KnowledgeSection() {
         <Dialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
           <DialogContent className="sm:max-w-sm">
             <DialogHeader>
-              <DialogTitle>删除资料</DialogTitle>
+              <DialogTitle>Delete Document</DialogTitle>
               <DialogDescription>
-                确定删除资料「{deleting?.name}」吗？删除后无法恢复
-                {deleting?.source && '，原文件不受影响'}。
+                Delete &ldquo;{deleting?.name}&rdquo;? This cannot be undone
+                {deleting?.source && '; the original file on disk will not be touched'}.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button variant="outline" onClick={() => setDeleting(null)}>
-                取消
+                Cancel
               </Button>
               <Button variant="destructive" onClick={() => deleting && remove(deleting)}>
-                删除
+                Delete
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -245,8 +245,8 @@ function DocRow({
   onReimport: () => void
   onDelete: () => void
 }) {
-  const meta = [doc.source && `来自 ${doc.source}`, formatChars(doc.chars)]
-  if (doc.modes.length === 0) meta.push('未启用')
+  const meta = [doc.source && `From ${doc.source}`, formatChars(doc.chars)]
+  if (doc.modes.length === 0) meta.push('Disabled')
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-gray-400/60 bg-white/40 px-3 py-2">
@@ -267,25 +267,25 @@ function DocRow({
                   ? 'bg-blue-600 border-blue-600 text-white'
                   : 'bg-white border-gray-300 text-gray-500 hover:border-blue-400'
               )}
-              title={on ? `点击后不再用于${MODE_NAMES[mode]}` : `点击用于${MODE_NAMES[mode]}`}
+              title={on ? `Click to disable for ${MODE_NAMES[mode]}` : `Click to enable for ${MODE_NAMES[mode]}`}
               onClick={() => onToggleMode(mode)}
             >
               {label}
             </button>
           )
         })}
-        <RowAction title="查看 / 编辑文字" onClick={onEdit}>
+        <RowAction title="View / Edit text" onClick={onEdit}>
           <Pencil className="h-3.5 w-3.5" />
         </RowAction>
         {doc.sourcePath ? (
-          <RowAction title="从原文件重新导入（会覆盖在这里做的修改）" onClick={onReimport}>
+          <RowAction title="Reimport from original file (overwrites edits made here)" onClick={onReimport}>
             <RefreshCw className="h-3.5 w-3.5" />
           </RowAction>
         ) : (
           // Pasted text has nothing to reimport; keep the columns lined up with the rows that do
           <span className="w-6.5" />
         )}
-        <RowAction title="删除" onClick={onDelete} danger>
+        <RowAction title="Delete" onClick={onDelete} danger>
           <Trash2 className="h-3.5 w-3.5" />
         </RowAction>
       </div>
@@ -327,14 +327,14 @@ function UsageMeter({ docs }: { docs: KnowledgeDoc[] }) {
       {usages.map(({ mode, count, chars, tokens, over }) => (
         <div key={mode}>
           <div className="mb-1 flex justify-between gap-2 text-xs">
-            <span>{MODE_NAMES[mode]}每次请求带上</span>
+            <span>Sent per {MODE_NAMES[mode]} request</span>
             <span className={over ? 'font-medium text-amber-800' : 'text-gray-600'}>
               {count > 0
-                ? `${count} 份 · ${formatChars(chars)}（${formatTokens(tokens)}）`
-                : '不带资料'}
+                ? `${count} docs · ${formatChars(chars)} (${formatTokens(tokens)})`
+                : 'No docs attached'}
               <span className="text-gray-500">
                 {' '}
-                / 建议不超过 {formatChars(KNOWLEDGE_CHAR_LIMIT)}
+                / Suggested max {formatChars(KNOWLEDGE_CHAR_LIMIT)}
               </span>
             </span>
           </div>
@@ -350,7 +350,9 @@ function UsageMeter({ docs }: { docs: KnowledgeDoc[] }) {
         <p className="flex items-start gap-1 text-xs text-amber-800">
           <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
           <span>
-            超过建议上限：每次请求都会带上全部资料，回答会变慢、费用更高，模型处理不了这么长时请求会失败。可以删掉资料里用不到的部分，或让部分资料不用于该模式
+            Over suggested limit: large context slows responses, raises token usage, and may exceed
+            model limits. Trim unused sections or disable documents for modes that don&apos;t need
+            them.
           </span>
         </p>
       )}
@@ -400,17 +402,17 @@ function DocEditor({
   return (
     <DialogContent className="sm:max-w-2xl">
       <DialogHeader>
-        <DialogTitle>{isNew ? '新建文本' : '编辑资料'}</DialogTitle>
+        <DialogTitle>{isNew ? 'New Note' : 'Edit Document'}</DialogTitle>
         <DialogDescription>
           {isNew
-            ? '粘贴简历、岗位 JD、准备好的问答或笔记；保存后随时可以修改'
-            : '这是发给 AI 的文字，可以删掉无关内容、修正排版错乱；保存后从下一次请求开始生效'}
+            ? 'Paste a resume, job description, prepared Q&A, or notes'
+            : 'Edit the text sent to AI (e.g. remove noise or fix PDF formatting); applies on next request'}
         </DialogDescription>
       </DialogHeader>
       <Input
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder="资料名称，如「我的简历」「八股问答」，AI 会看到这个名称"
+        placeholder='Document name, e.g. "My Resume" or "System Design Notes"'
         maxLength={40}
         autoFocus={isNew}
       />
@@ -420,8 +422,8 @@ function DocEditor({
         disabled={loading}
         placeholder={
           loading
-            ? '读取中…'
-            : '在这里粘贴内容。问答可以写成：\n问：为什么从上一家公司离职？\n答：……'
+            ? 'Loading...'
+            : 'Paste content here. For Q&As, e.g.:\nQ: Why did you leave your previous role?\nA: ...'
         }
         className="max-h-[50vh] min-h-48 bg-white overflow-y-auto"
       />
@@ -429,10 +431,10 @@ function DocEditor({
         <span className="text-xs text-gray-600">{formatChars(text.trim().length)}</span>
         <div className="flex gap-2">
           <Button variant="outline" onClick={onClose}>
-            取消
+            Cancel
           </Button>
           <Button onClick={save} disabled={loading || saving || !text.trim()}>
-            保存
+            Save
           </Button>
         </div>
       </DialogFooter>

@@ -1,5 +1,5 @@
 import { toast } from 'sonner'
-import { cjkSpacing, findProvider, normalizeBaseURL } from './providers'
+import { findProvider, normalizeBaseURL } from './providers'
 import { useSettingsStore } from './store/settings'
 
 /**
@@ -11,20 +11,21 @@ export function changeApiBaseURL(url: string): void {
   if (!change) return
 
   const name = findProvider(url)?.name
-  const title = cjkSpacing(
-    {
-      translated: `模型已换成${name}的写法`,
-      remembered: `已恢复上次在${name ?? '该地址'}使用的模型`,
-      default: change.from ? `${name}上没有找到对应模型，已改用推荐模型` : `已选择${name}推荐的模型`
-    }[change.reason]
-  )
+  const title = {
+    translated: `Switched model spelling for ${name}`,
+    remembered: `Restored last model used with ${name ?? 'this endpoint'}`,
+    default: change.from
+      ? `No matching model on ${name}; switched to recommended model`
+      : `Selected recommended model for ${name}`
+  }[change.reason]
+  const keyNote = change.keySwitched ? ` (API Key updated for ${name ?? 'provider'})` : ''
 
-  toast(title, {
+  toast(`${title}${keyNote}`, {
     description: change.from ? `${change.from} → ${change.to}` : change.to,
     duration: 8000,
     action: change.from
       ? {
-          label: '撤销',
+          label: 'Undo',
           onClick: () => {
             const state = useSettingsStore.getState()
             // Only undo while nothing has been changed since

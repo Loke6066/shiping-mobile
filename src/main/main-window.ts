@@ -6,6 +6,15 @@ import { applyContentProtection, registerStealthWindow } from './window-privacy'
 import { isMainWindowShown, syncShortcuts, watchMainWindowFocus } from './shortcuts'
 import { attachMiniBar } from './mini-bar-window'
 
+function isSafeExternalUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
 export function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
@@ -49,7 +58,7 @@ export function createWindow(): void {
 
   mainWindow.setMenuBarVisibility(false)
 
-  registerStealthWindow(mainWindow, '识屏 Shiping', true)
+  registerStealthWindow(mainWindow, 'Shiping', true)
   watchMainWindowFocus(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
@@ -81,8 +90,20 @@ export function createWindow(): void {
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    if (isSafeExternalUrl(details.url)) {
+      shell.openExternal(details.url)
+    }
     return { action: 'deny' }
+  })
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const allowedDevUrl = is.dev && process.env['ELECTRON_RENDERER_URL']
+    if (allowedDevUrl && url.startsWith(allowedDevUrl)) return
+    if (url.startsWith('file://')) return
+    event.preventDefault()
+    if (isSafeExternalUrl(url)) {
+      shell.openExternal(url)
+    }
   })
 
   // HMR for renderer base on electron-vite cli.

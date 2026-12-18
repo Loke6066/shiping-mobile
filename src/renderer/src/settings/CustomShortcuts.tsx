@@ -101,112 +101,127 @@ export function CustomShortcuts() {
       <div className="space-y-4">
         {/* Window Management */}
         <div className="space-y-2">
-          <h3 className="text-sm text-gray-500">窗口管理</h3>
-          <Shortcut label="隐藏/显示窗口" shortcut="hideOrShowMainWindow" />
+          <h3 className="text-sm text-gray-500">Window Management</h3>
+          <Shortcut label="Hide / Show Window" shortcut="hideOrShowMainWindow" />
           <Shortcut
-            label="切换模式"
-            description="在截图模式和对话模式之间切换"
+            label="Switch Mode"
+            description="Switch between Screenshot Mode and Live Mode"
             shortcut="switchMode"
           />
           <Shortcut
-            label="极简悬浮条"
-            description="收起为只有几个按钮的悬浮条，解答和提示在手机上看；再按一次展开"
+            label="Mini Bar"
+            description="Collapse to compact floating bar (view answers on phone); press again to expand"
             shortcut="toggleMiniBar"
           />
           <Shortcut
-            label="鼠标穿透"
-            description="启用后窗口对鼠标穿透，可以点击窗口背后的内容"
+            label="Webcam Top-Center Dock"
+            description="Snap to narrow 560x280 overlay right under the webcam lens for eye contact"
+            shortcut="toggleWebcamOverlay"
+          />
+          <Shortcut
+            label="Click-through"
+            description="Let mouse clicks pass through the window to apps behind it"
             shortcut="ignoreOrEnableMouse"
           />
           <Shortcut
-            label="提高不透明度"
-            description="每次调整 5%，窗口更清晰"
+            label="Increase Opacity"
+            description="Increase window opacity by 5%"
             shortcut="increaseOpacity"
           />
           <Shortcut
-            label="提高透明度"
-            description="每次调整 5%，窗口更透明"
+            label="Decrease Opacity"
+            description="Decrease window opacity by 5%"
             shortcut="decreaseOpacity"
           />
         </div>
 
         {/* Screenshot mode */}
         <div className="space-y-2">
-          <h3 className="text-sm text-gray-500">截图模式</h3>
+          <h3 className="text-sm text-gray-500">Screenshot Mode</h3>
           <Shortcut
-            label="截图"
-            description="截图并生成解题建议（会新开对话）"
+            label="Capture Screen"
+            description="Capture screenshot and generate solution (starts a new conversation)"
             shortcut="takeScreenshot"
           />
           <Shortcut
-            label="框选识别"
-            description="拖出一块区域，松开鼠标即截图并生成解题建议（会新开对话）；只截这一次，不改变截图区域"
+            label="Snip Region"
+            description="Drag to capture a one-time region and solve (does not change saved region)"
             shortcut="snipScreenshot"
           />
           <Shortcut
-            label="追加截图"
-            description="在当前对话中追加截图并生成解题建议，适用于长题目等场景"
+            label="Append Screenshot"
+            description="Append another screenshot to the current conversation"
             shortcut="appendScreenshot"
           />
           <Shortcut
-            label="框选追加截图"
-            description="拖出一块区域，松开鼠标即追加到当前对话（没有对话时同框选识别）；只截这一次，不改变截图区域"
+            label="Snip & Append"
+            description="Drag a one-time region to append to the current conversation"
             shortcut="snipAppendScreenshot"
           />
           <Shortcut
-            label="设置截图区域"
-            description="重新框选截图时只截的区域，Enter 确认、Esc 取消"
+            label="Set Capture Region"
+            description="Drag to set the persistent capture region (Enter to confirm, Esc to cancel)"
             shortcut="pickCaptureRegion"
           />
         </div>
 
         {/* Conversation mode */}
         <div className="space-y-2">
-          <h3 className="text-sm text-gray-500">对话模式</h3>
+          <h3 className="text-sm text-gray-500">Live Mode</h3>
           <Shortcut
-            label="出提示"
-            description="立即出提示，不等对方说完；没有新内容时换个说法重出"
+            label="Get Hint"
+            description="Generate a hint immediately, or rewrite the latest hint if nothing new was said"
             shortcut="generateHint"
           />
           <Shortcut
-            label="切换自动/手动"
-            description="自动：对方说完一句就出提示；手动：只在按「出提示」时出"
+            label="Toggle Auto / Manual"
+            description="Auto: hint after each sentence; Manual: hint only on shortcut"
             shortcut="toggleHintMode"
+          />
+          <Shortcut
+            label="Lock / Freeze Answer View"
+            description="Freeze the current answer on screen while newer hints queue quietly in the background"
+            shortcut="toggleReadingLock"
+          />
+          <Shortcut
+            label="Teleprompter Next Line"
+            description="Dim the current top line and advance focus in Teleprompter mode"
+            shortcut="advanceTeleprompter"
           />
         </div>
 
         {/* Both modes */}
         <div className="space-y-2">
-          <h3 className="text-sm text-gray-500">两种模式通用（作用于当前模式）</h3>
+          <h3 className="text-sm text-gray-500">Shared (Active Mode)</h3>
           <Shortcut
-            label="停止生成"
-            description="打断正在生成的解题建议或提示"
+            label="Stop Generation"
+            description="Stop the active AI stream"
             shortcut="stopSolutionStream"
           />
           <Shortcut
-            label="上一个模型"
-            description="当前模式切换到上一个已保存的 AI 配置"
+            label="Previous AI Profile"
+            description="Switch current mode to the previous saved AI profile"
             shortcut="previousApiProfile"
           />
           <Shortcut
-            label="下一个模型"
-            description="当前模式切换到下一个已保存的 AI 配置"
+            label="Next AI Profile"
+            description="Switch current mode to the next saved AI profile"
             shortcut="nextApiProfile"
           />
           <Shortcut
-            label="切换提示词场景"
-            description="在当前模式的场景间依次切换；从下次提问开始生效，不清空当前对话"
+            label="Cycle Prompt Scene"
+            description="Switch to the next prompt scene for the current mode (applies on next request)"
             shortcut="cycleScene"
           />
           <Shortcut
-            label="语音转录"
-            description="截图模式：开始/暂停转录；对话模式：开始/停止监听对方说话"
+            label="Voice Listening"
+            description="Screenshot: toggle transcription; Live: start/stop listening"
             shortcut="toggleTranscription"
             disabled={!dashscopeApiKey}
           />
           <Shortcut
-            label="清除转录"
-            description="截图模式：清除未提交的转录文本；对话模式：清空整段对话和提示"
+            label="Clear Transcript"
+            description="Screenshot: clear pending transcript; Live: clear conversation & hints"
             shortcut="clearTranscription"
             disabled={!dashscopeApiKey}
           />
@@ -214,18 +229,18 @@ export function CustomShortcuts() {
 
         {/* Navigation */}
         <div className="space-y-2">
-          <h3 className="text-sm text-gray-500">页面导航</h3>
-          <Shortcut label="向上翻页" shortcut="pageUp" />
-          <Shortcut label="向下翻页" shortcut="pageDown" />
+          <h3 className="text-sm text-gray-500">Navigation</h3>
+          <Shortcut label="Page Up" shortcut="pageUp" />
+          <Shortcut label="Page Down" shortcut="pageDown" />
         </div>
 
         {/* Window Movement */}
         <div className="space-y-2">
-          <h3 className="text-sm text-gray-500">窗口移动</h3>
-          <Shortcut label="向上移动窗口" shortcut="moveMainWindowUp" />
-          <Shortcut label="向下移动窗口" shortcut="moveMainWindowDown" />
-          <Shortcut label="向左移动窗口" shortcut="moveMainWindowLeft" />
-          <Shortcut label="向右移动窗口" shortcut="moveMainWindowRight" />
+          <h3 className="text-sm text-gray-500">Window Movement</h3>
+          <Shortcut label="Move Window Up" shortcut="moveMainWindowUp" />
+          <Shortcut label="Move Window Down" shortcut="moveMainWindowDown" />
+          <Shortcut label="Move Window Left" shortcut="moveMainWindowLeft" />
+          <Shortcut label="Move Window Right" shortcut="moveMainWindowRight" />
         </div>
       </div>
     </ShortcutsContext.Provider>
@@ -261,11 +276,11 @@ function Shortcut({
         onClick={() => setRecordingAction(isRecording ? null : shortcutAction)}
       >
         {!isRecording && failed.has(shortcutAction) && (
-          <span className="text-xs text-red-500">被其他软件占用，按了没反应</span>
+          <span className="text-xs text-red-500">In use by another app</span>
         )}
         {isRecording ? (
           <span className="font-mono text-sm align-middle rounded-md pl-2 pr-1 py-1 transition-colors bg-gray-200 animate-pulse">
-            请按下快捷键，Backspace 清除，Esc 取消
+            Press keys, Backspace to clear, Esc to cancel
           </span>
         ) : (
           <ShortcutRenderer shortcut={shortcut.key} />
@@ -292,10 +307,10 @@ export function ResetDefaultShortcuts() {
             }))
         )
         resetShortcuts()
-        toast.success('重置默认快捷键成功')
+        toast.success('Reset shortcuts to defaults')
       }}
     >
-      重置默认快捷键
+      Reset Defaults
     </Button>
   )
 }

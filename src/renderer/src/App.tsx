@@ -14,6 +14,7 @@ import { applyTheme } from '@/lib/theme'
 import { WindowResizeHandles } from '@/components/WindowResizeHandles'
 import { MODE_PATHS, otherMode } from '@/lib/use-mode-page'
 import { stopAudioCapture } from '@/lib/audio-capture'
+import { useConversationStore } from '@/lib/store/conversation'
 import { useTranscriptionStore } from '@/lib/store/transcription'
 
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
     window.api.onTranscriptionStopped(() => {
       stopAudioCapture()
       useTranscriptionStore.getState().setIsTranscribing(false)
+      useConversationStore.getState().syncHeardSpeechToDraft()
     })
     return () => window.api.removeTranscriptionStoppedListener()
   }, [])
@@ -38,7 +40,10 @@ export default function App() {
   }, [theme])
 
   useEffect(() => {
-    window.api.getAppSettings().then((settings) => {
+    Promise.all([
+      window.api.getAppSettings(),
+      window.api.getEnvProviderKeys().catch(() => ({ groq: '', openai: '' }))
+    ]).then(([settings, envKeys]) => {
       // Main starts with stealth on; a persisted "off" must win over that default.
       const blankFields = Object.keys(settings).filter(
         (key) => key !== 'stealthEnabled' && settings[key] && !settingsStore[key]
@@ -52,6 +57,7 @@ export default function App() {
           {} as Partial<typeof settingsStore>
         )
       )
+      useSettingsStore.getState().syncEnvProviderKeys(envKeys)
       setInitialized(true)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -68,7 +74,7 @@ export default function App() {
   useEffect(() => {
     window.api.onCaptureRegionPicked((region) => {
       useSettingsStore.getState().updateSetting('captureRegion', region)
-      toast('截图区域已更新，之后只截这块区域')
+      toast('Capture region updated; future screenshots will crop to this area')
     })
     return () => window.api.removeCaptureRegionPickedListener()
   }, [])

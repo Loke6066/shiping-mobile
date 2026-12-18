@@ -127,11 +127,19 @@ async function pickDirectory(title: string, current: string): Promise<string | n
   return result.filePaths[0]
 }
 
-ipcMain.handle('selectScreenshotDir', () => pickDirectory('选择截图保存目录', screenshotSaveDir()))
-ipcMain.handle('selectCodeDir', () => pickDirectory('选择代码保存目录', settings.codeSaveDir))
+ipcMain.handle('selectScreenshotDir', () => pickDirectory('Select Screenshot Save Directory', screenshotSaveDir()))
+ipcMain.handle('selectCodeDir', () => pickDirectory('Select Code Save Directory', settings.codeSaveDir))
 ipcMain.handle('selectConversationDir', () =>
-  pickDirectory('选择对话记录保存目录', conversationSaveDir())
+  pickDirectory('Select Conversation Save Directory', conversationSaveDir())
 )
+
+const envGroqApiKey = process.env.GROQ_API_KEY || ''
+const envOpenAiApiKey = process.env.OPENAI_API_KEY || ''
+
+ipcMain.handle('getEnvProviderKeys', () => ({
+  groq: envGroqApiKey,
+  openai: envOpenAiApiKey
+}))
 
 export const settings = {
   networkProxy: { ...DEFAULT_PROXY },
@@ -139,11 +147,23 @@ export const settings = {
   externalKnowledge: { ...DEFAULT_EXTERNAL_KNOWLEDGE, modes: [] as AppMode[] },
   /** Window colour scheme, kept in sync with the renderer; see renderer lib/theme.ts */
   theme: 'dark' as 'dark' | 'light',
-  apiBaseURL: process.env.API_BASE_URL || '',
-  apiKey: process.env.API_KEY || '',
+  apiBaseURL:
+    process.env.API_BASE_URL ||
+    (envGroqApiKey
+      ? 'https://api.groq.com/openai/v1'
+      : envOpenAiApiKey
+        ? 'https://api.openai.com/v1'
+        : ''),
+  apiKey: process.env.API_KEY || envGroqApiKey || envOpenAiApiKey,
   /** Extra request headers, one `Name: Value` per line; see shared/request-headers.ts */
   apiHeaders: '',
-  model: process.env.MODEL || '',
+  model:
+    process.env.MODEL ||
+    (envGroqApiKey && !process.env.API_BASE_URL
+      ? 'qwen/qwen3.8-27b'
+      : envOpenAiApiKey && !process.env.API_BASE_URL
+        ? 'gpt-6.2-sol'
+        : ''),
   /**
    * The active profile's 「关闭思考」, see thinking.ts. Must stay falsy here:
    * App.tsx fills blank renderer fields from main, so `true` would overwrite a
@@ -160,10 +180,30 @@ export const settings = {
   customPrompt: '',
   /** 对话模式's system prompt, from the renderer's active scene */
   conversationPrompt: '',
-  /** 对话模式: hint on every finished sentence (`auto`) or only on the shortcut */
-  conversationHintMode: 'auto' as HintMode,
+  /** 对话模式: hint on every finished sentence (`auto`) or wait for Question Clipboard / shortcut (`manual`) */
+  conversationHintMode: 'manual' as HintMode,
   /** 对话模式: silence (ms) that ends a sentence in the recogniser */
   conversationSilenceMs: 800,
+  /** 对话模式: extra wait (ms) when a finished sentence is a setup statement without question intent */
+  conversationSmartDebounceMs: 1900,
+  /** 对话模式: window (ms) during which a follow-up fragment merges into the previous auto hint */
+  conversationMergeWindowMs: 3500,
+  /** 对话模式: cooldown (ms) after an auto hint triggers during which follow-up speech is ignored */
+  conversationAutoCooldownMs: 4000,
+  /** 对话模式: ignore short non-question remarks while reading an active answer card */
+  conversationAutoLockReading: false,
+  /** 对话模式: teleprompter line-dimming focus mode in HintPanel */
+  teleprompterMode: false,
+  /** 对话模式: hide Speaker transcript column */
+  conversationTranscriptHidden: false,
+  /** Auto-scroll speed multiplier (0.2x .. 1x) synced from renderer */
+  autoScrollSpeed: 0.2,
+  /** Candidate resume / project experience injected into prompts */
+  candidateResume: '',
+  /** Optional target Job Description injected into prompts */
+  jobDescription: '',
+  /** Comma-separated domain terms passed to STT prompt & LLM */
+  domainKeywords: '',
   /** 对话模式: a finished sentence shorter than this triggers no automatic hint */
   conversationMinChars: 4,
   /** 对话模式: keep each conversation as a Markdown file, see save-conversation.ts */
@@ -205,7 +245,7 @@ export const settings = {
   codeCopyToClipboard: false,
   /** `code`: the answer's first code block; `answer`: the whole answer, Markdown included */
   clipboardContent: 'code' as ClipboardContent,
-  dashscopeApiKey: '',
+  dashscopeApiKey: process.env.DASHSCOPE_API_KEY || envGroqApiKey,
   /** 手机同步 over the LAN: the app serves the phone page itself, see mobile-sync.ts */
   mobileLanEnabled: false,
   /** The LAN page's secret, made by the renderer on first use; a new one voids every QR code */

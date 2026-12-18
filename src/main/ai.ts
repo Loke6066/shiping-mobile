@@ -1,3 +1,4 @@
+
 import { streamText, type ModelMessage, type TextStreamPart, type ToolSet } from 'ai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { settings, getModeProfile } from './settings'
@@ -7,14 +8,23 @@ import { createReasoningEffortFetch, createThinkingOffFetch } from './thinking'
 import { apiFetch } from './api-fetch'
 import { getKnowledgePrompt } from './knowledge'
 import { getExternalReference, withReference } from './external-knowledge'
+import { buildInterviewContextPrompt } from '../shared/interview-profile'
 import type { StreamChunk } from './stream'
 
 // The system prompts are fully managed by the renderer (prompt scenes in the
 // settings store, one active scene per mode) and synced here via
-// updateAppSettings on app startup. The mode's 资料库 material goes first
+// updateAppSettings on app startup. Candidate Resume/JD + Knowledge Base go first.
 function getSystemPrompt(mode: AppMode, extra?: string) {
   const prompt = mode === 'screenshot' ? settings.customPrompt : settings.conversationPrompt
-  return [getKnowledgePrompt(mode), prompt, extra].filter(Boolean).join('\n\n') || undefined
+  const candidateContext = buildInterviewContextPrompt({
+    candidateResume: settings.candidateResume,
+    jobDescription: settings.jobDescription,
+    domainKeywords: settings.domainKeywords
+  })
+  return (
+    [candidateContext, getKnowledgePrompt(mode), prompt, extra].filter(Boolean).join('\n\n') ||
+    undefined
+  )
 }
 
 /** Tell the user once that the active model ignores the profile's 「关闭思考」 */
@@ -64,7 +74,9 @@ function createProvider(profile: ApiProfile) {
 function getModel(profile: ApiProfile) {
   const fallbackModel = profile.apiBaseURL.includes('siliconflow')
     ? 'Qwen/Qwen3-VL-32B-Instruct'
-    : 'gpt-5-mini'
+    : profile.apiBaseURL.includes('groq.com')
+      ? 'qwen/qwen3.8-27b'
+      : 'gpt-6.2-sol'
   return profile.model || fallbackModel
 }
 
@@ -151,7 +163,8 @@ export function getGeneralStream(
 ) {
   return streamWith('screenshot', messages, abortSignal, {
     query,
-    extraSystem: '注意：如果有多张截图，请结合所有截图内容进行完整分析，不要遗漏任何部分。'
+    extraSystem:
+      'Note: If there are multiple screenshots, analyze all of them together completely without omitting any part.'
   })
 }
 
@@ -170,7 +183,7 @@ export function getHintStream(messages: ModelMessage[], abortSignal?: AbortSigna
  * first chunk; nothing it says is used.
  */
 export function getPrewarmStream(abortSignal?: AbortSignal) {
-  return streamWith('conversation', [{ role: 'user', content: '好' }], abortSignal)
+  return streamWith('conversation', [{ role: 'user', content: 'OK' }], abortSignal)
 }
 
 /** 对话模式's rolling memo (conversation.ts): its own instructions, without 资料库 or scene */

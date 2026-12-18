@@ -14,8 +14,8 @@ import {
   CommandList
 } from '@/components/ui/command'
 
-/** Preset endpoints; OpenAI needs no entry, it is what an empty URL means */
-const defaultBaseURLs = PROVIDERS.filter((p) => p.id !== 'openai').map((p) => ({
+/** Preset endpoints including OpenAI and Groq */
+const defaultBaseURLs = PROVIDERS.map((p) => ({
   value: p.baseURL,
   label: p.baseURL
 }))
@@ -96,7 +96,7 @@ export function SelectBaseURL({
           className={cn('w-60 justify-between overflow-hidden', className)}
         >
           <span className="truncate">
-            {value ? (urls.find((u) => u.value === value)?.label ?? value) : '选择 API 地址...'}
+            {value ? (urls.find((u) => u.value === value)?.label ?? value) : 'Select API URL...'}
           </span>
           <ChevronsUpDown className="opacity-50" />
         </Button>
@@ -104,13 +104,13 @@ export function SelectBaseURL({
       <PopoverContent className="w-auto min-w-60 max-w-[26rem] p-0">
         <Command>
           <CommandInput
-            placeholder="输入以搜索或创建..."
+            placeholder="Search or enter URL..."
             className="h-9"
             value={searchValue}
             onValueChange={setSearchValue}
           />
           <CommandList>
-            <CommandEmpty>未找到结果</CommandEmpty>
+            <CommandEmpty>No results found</CommandEmpty>
             <CommandGroup>
               {filtered.map((u) => (
                 <div key={u.value} className="group flex">
@@ -152,7 +152,7 @@ export function SelectBaseURL({
                   className="!text-blue-600"
                 >
                   <Plus className="mr-2 h-4 w-4" />
-                  创建 “{searchValue}”
+                  Create “{searchValue}”
                 </CommandItem>
               )}
             </CommandGroup>

@@ -48,12 +48,13 @@ async function listModels(
     })
   } catch (err) {
     const timedOut = err instanceof Error && err.name === 'TimeoutError'
-    return { error: timedOut ? '请求超时' : '无法连接到该地址' }
+    return { error: timedOut ? 'Request timed out' : 'Unable to connect to this URL' }
   }
 
-  if (res.status === 401 || res.status === 403) return { error: 'API Key 无效或没有权限' }
-  if (res.status === 404) return { error: '该地址没有模型列表接口' }
-  if (!res.ok) return { error: `接口返回 HTTP ${res.status}` }
+  if (res.status === 401 || res.status === 403)
+    return { error: 'Invalid API Key or insufficient permissions' }
+  if (res.status === 404) return { error: 'No /models endpoint found at this URL' }
+  if (!res.ok) return { error: `API returned HTTP ${res.status}` }
 
   let models: PlatformModel[]
   try {
@@ -71,9 +72,9 @@ async function listModels(
       ]
     })
   } catch {
-    return { error: '接口返回的不是模型列表' }
+    return { error: 'Response is not a valid model list' }
   }
-  if (models.length === 0) return { error: '接口没有返回任何模型' }
+  if (models.length === 0) return { error: 'No models returned by the endpoint' }
 
   const flags = await visionFlags
   if (flags) {

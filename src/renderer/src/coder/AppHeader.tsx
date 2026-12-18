@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
-import { Camera, HelpCircle, MessagesSquare, Minus, SettingsIcon, X } from 'lucide-react'
+import { Camera, HelpCircle, MessagesSquare, Minus, SettingsIcon, Video, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/lib/store/app'
 import { useSettingsStore, type AppMode } from '@/lib/store/settings'
 import { MODE_NAMES, MODE_PATHS } from '@/lib/use-mode-page'
+import { isMobileStandalone } from '@/lib/utils/env'
 
 const TITLES: Record<AppMode, string> = {
-  screenshot: '截屏解答',
-  conversation: '对话提示'
+  screenshot: 'Screenshot Q&A',
+  conversation: 'Live Hints'
 }
 
 export function AppHeader({ mode }: { mode: AppMode }) {
@@ -28,9 +29,17 @@ export function AppHeader({ mode }: { mode: AppMode }) {
   const hideHelp = useSettingsStore((state) => state.hideHeaderHelp)
   const hideQuit = useSettingsStore((state) => state.hideHeaderQuit)
   const [appVersion, setAppVersion] = useState('')
+  const [webcamDocked, setWebcamDocked] = useState(false)
 
   useEffect(() => {
     window.api.getAppVersion().then(setAppVersion)
+  }, [])
+
+  useEffect(() => {
+    window.api.onWebcamOverlayChanged(setWebcamDocked)
+    return () => {
+      window.api.removeWebcamOverlayChangedListener()
+    }
   }, [])
 
   return (
@@ -59,7 +68,7 @@ export function AppHeader({ mode }: { mode: AppMode }) {
             className="cursor-pointer rounded-sm bg-emerald-600 px-1 text-[10px] leading-4 text-white [-webkit-app-region:no-drag] hover:bg-emerald-500"
             onClick={() => navigate('/help')}
           >
-            有新版本
+            Update Available
           </button>
         )}
       </div>
@@ -77,6 +86,19 @@ export function AppHeader({ mode }: { mode: AppMode }) {
         </span>
       )}
       <div className={`actions flex items-center ${ignoreMouse ? 'pointer-events-none' : ''}`}>
+        {!isMobileStandalone && (
+          <Button
+            variant="ghost"
+            aria-label="Webcam top-center dock"
+            className={cn(
+              'size-8 cursor-pointer hover:opacity-50',
+              webcamDocked && 'text-emerald-400'
+            )}
+            onClick={() => void window.api.toggleWebcamOverlay()}
+          >
+            <Video />
+          </Button>
+        )}
         <Button
           variant="ghost"
           className="size-8 cursor-pointer hover:opacity-50"
@@ -94,18 +116,20 @@ export function AppHeader({ mode }: { mode: AppMode }) {
           </Button>
         )}
         {/* Two buttons, so each means one thing; 退出 can be turned off, 隐藏 cannot */}
-        <Button
-          variant="ghost"
-          aria-label="隐藏窗口"
-          className="size-8 cursor-pointer hover:opacity-50"
-          onClick={() => void window.api.hideMainWindow()}
-        >
-          <Minus />
-        </Button>
-        {!hideQuit && (
+        {!isMobileStandalone && (
           <Button
             variant="ghost"
-            aria-label="退出识屏"
+            aria-label="Hide window"
+            className="size-8 cursor-pointer hover:opacity-50"
+            onClick={() => void window.api.hideMainWindow()}
+          >
+            <Minus />
+          </Button>
+        )}
+        {!isMobileStandalone && !hideQuit && (
+          <Button
+            variant="ghost"
+            aria-label="Quit Shiping"
             className="size-8 cursor-pointer hover:opacity-50 hover:text-red-500"
             onClick={() => window.close()}
           >
@@ -137,7 +161,7 @@ function ModeSwitch({
         'flex shrink-0 items-center rounded-md bg-app-chip p-0.5 [-webkit-app-region:no-drag]',
         className
       )}
-      aria-label="切换模式"
+      aria-label="Switch mode"
     >
       {items.map(({ value, Icon }) => (
         <button
@@ -152,7 +176,7 @@ function ModeSwitch({
           onClick={() => value !== mode && onSwitch(value)}
         >
           <Icon className="size-3.5" />
-          <span className="max-[520px]:hidden">{value === 'screenshot' ? '截图' : '对话'}</span>
+          <span className="max-[520px]:hidden">{value === 'screenshot' ? 'Screen' : 'Live'}</span>
         </button>
       ))}
     </div>

@@ -1,0 +1,18 @@
+{
+  "name": "Shiping Mobile",
+  "short_name": "Shiping",
+  "description": "Live Interview Hints, Teleprompter & Screen Q&A Mobile App",
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f5f6f8",
+  "theme_color": "#2f6bff",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

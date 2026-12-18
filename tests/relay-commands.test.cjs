@@ -50,7 +50,7 @@ function reader(ws) {
       return new Promise((resolve) => waiters.push(resolve))
     },
     async until(match) {
-      for (;;) {
+      for (; ;) {
         const message = await this.next()
         if (match(message)) return message
       }
@@ -101,7 +101,7 @@ test('only the listed actions get through', async (t) => {
   guest.send(JSON.stringify({ type: 'command', id: 1, action: 'deleteEverything' }))
   const answer = await guestReader.until((m) => m.type === 'command-result')
   assert.equal(answer.ok, false)
-  assert.equal(answer.message, '不认识的操作')
+  assert.equal(answer.message, 'Unknown command')
 })
 
 test('with no app connected the command is refused at once', async (t) => {
@@ -111,7 +111,12 @@ test('with no app connected the command is refused at once', async (t) => {
 
   guest.send(JSON.stringify({ type: 'command', id: 2, action: 'stop' }))
   const answer = await guestReader.until((m) => m.type === 'command-result')
-  assert.deepEqual(answer, { type: 'command-result', id: 2, ok: false, message: '电脑不在线' })
+  assert.deepEqual(answer, {
+    type: 'command-result',
+    id: 2,
+    ok: false,
+    message: 'Desktop app is offline'
+  })
 })
 
 test('局域网 runs the command in the relay, where the app is the host', async (t) => {
@@ -149,7 +154,7 @@ test('two commands in the same instant are not both run', async (t) => {
   assert.equal(first.ok, true)
   assert.equal(second.id, 5)
   assert.equal(second.ok, false)
-  assert.equal(second.message, '操作太快，请稍后再试')
+  assert.equal(second.message, 'Too many requests; please try again shortly')
 })
 
 test('an app that disconnects mid-command does not leave the phone waiting', async (t) => {
@@ -165,7 +170,12 @@ test('an app that disconnects mid-command does not leave the phone waiting', asy
   host.close()
 
   const answer = await guestReader.until((m) => m.type === 'command-result')
-  assert.deepEqual(answer, { type: 'command-result', id: 6, ok: false, message: '电脑已断开' })
+  assert.deepEqual(answer, {
+    type: 'command-result',
+    id: 6,
+    ok: false,
+    message: 'Desktop app disconnected'
+  })
 })
 
 test('a viewer cannot write the state other phones read', async (t) => {
@@ -378,4 +388,54 @@ test('phone queues a reverse tab tap while a mode switch is in flight and revert
   p.close()
   assert.equal(p.sent.length, countBeforeClose)
   assert.equal(p.activeTab(), 'conversation')
+})
+
+test('new mobile live-mode commands forward payloads and reject invalid payload shapes', async (t) => {
+  const received = []
+  const { base, token } = await startRelay(t, {
+    hostKey: '',
+    onCommand: (action, payload) => {
+      received.push({ action, payload })
+      return { ok: true }
+    }
+  })
+  const guest = await viewerOf(t, base, token)
+  const guestReader = reader(guest)
+
+  guest.send(
+    JSON.stringify({
+      type: 'command',
+      id: 21,
+      action: 'askQuestion',
+      payload: { text: 'How does F110 work?' }
+    })
+  )
+  guest.send(
+    JSON.stringify({
+      type: 'command',
+      id: 22,
+      action: 'setHintMode',
+      payload: { mode: 'auto' }
+    })
+  )
+  guest.send(
+    JSON.stringify({
+      type: 'command',
+      id: 23,
+      action: 'setDraftQuestion',
+      payload: 'not-an-object'
+    })
+  )
+
+  const r1 = await guestReader.until((m) => m.type === 'command-result' && m.id === 21)
+  const r2 = await guestReader.until((m) => m.type === 'command-result' && m.id === 22)
+  const r3 = await guestReader.until((m) => m.type === 'command-result' && m.id === 23)
+  assert.equal(r1.ok, true)
+  assert.equal(r2.ok, true)
+  assert.equal(r3.ok, false)
+  assert.equal(r3.message, 'Invalid command payload')
+  assert.deepEqual(received, [
+    { action: 'askQuestion', payload: { text: 'How does F110 work?' } },
+    { action: 'setHintMode', payload: { mode: 'auto' } }
+  ])
 })

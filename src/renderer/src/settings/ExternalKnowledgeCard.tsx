@@ -16,8 +16,8 @@ import {
 import { Advanced, Field, SecretInput, SettingsCard } from './components'
 
 const MODES: { mode: AppMode; label: string }[] = [
-  { mode: 'screenshot', label: '截图' },
-  { mode: 'conversation', label: '对话' }
+  { mode: 'screenshot', label: 'Screenshot' },
+  { mode: 'conversation', label: 'Live' }
 ]
 
 /**
@@ -43,7 +43,7 @@ export function ExternalKnowledgeCard() {
     try {
       retrievalURL(config.url)
     } catch (error) {
-      urlError = error instanceof Error ? error.message : '接口地址无效'
+      urlError = error instanceof Error ? error.message : 'Invalid endpoint URL'
     }
   }
   const toggleMode = (mode: AppMode) =>
@@ -52,20 +52,19 @@ export function ExternalKnowledgeCard() {
     }))
 
   return (
-    <SettingsCard Icon={DatabaseZap} title="外部知识库">
+    <SettingsCard Icon={DatabaseZap} title="External Knowledge Base">
       <div className="space-y-4">
         <p className="-mt-2 text-xs font-light leading-relaxed">
-          资料多到不适合每次全文发送时，可以接入自己部署的
-          <ExternalLink href="https://ragflow.io/">RAGFlow</ExternalLink>
-          知识库：每次请求前按本轮的问题检索几段资料，随请求发给 AI，建库、解析和检索都在 RAGFlow
-          里完成。接口采用
-          <ExternalLink href="https://docs.dify.ai/zh/cloud/use-dify/knowledge/external-knowledge-api">
-            Dify 外部知识库 API
+          Connect a self-hosted <ExternalLink href="https://ragflow.io/">RAGFlow</ExternalLink>{' '}
+          knowledge base (or any service implementing the{' '}
+          <ExternalLink href="https://docs.dify.ai/en/guides/knowledge-base/external-knowledge-api">
+            Dify External Knowledge API
           </ExternalLink>
-          的格式，实现了它的其他服务也能接。只有截图、没有文字时无从检索，这一轮不带资料；服务连不上或超时也照常作答。
+          ) to retrieve relevant passages before each request. Bare screenshots without text skip
+          retrieval; timeouts or errors never block AI answers.
         </p>
 
-        <Field label="用于" note="勾选的模式每次请求前先检索">
+        <Field label="Use For" note="Selected modes retrieve passages before each request">
           <div className="flex shrink-0 items-center gap-1">
             {MODES.map(({ mode, label }) => {
               const on = config.modes.includes(mode)
@@ -80,7 +79,9 @@ export function ExternalKnowledgeCard() {
                       : 'bg-white border-gray-300 text-gray-500 hover:border-blue-400'
                   )}
                   title={
-                    on ? `点击后${MODE_NAMES[mode]}不再检索` : `点击后${MODE_NAMES[mode]}每次先检索`
+                    on
+                      ? `Click to disable retrieval for ${MODE_NAMES[mode]}`
+                      : `Click to enable retrieval for ${MODE_NAMES[mode]}`
                   }
                   onClick={() => toggleMode(mode)}
                 >
@@ -91,7 +92,7 @@ export function ExternalKnowledgeCard() {
           </div>
         </Field>
 
-        <Field label="接口地址" noteLayout="stacked" note="RAGFlow 的访问地址后面加 /api/v1/dify">
+        <Field label="Endpoint URL" noteLayout="stacked" note="RAGFlow base URL + /api/v1/dify">
           <Input
             className="w-60 shrink-0 bg-white"
             value={config.url}
@@ -107,7 +108,7 @@ export function ExternalKnowledgeCard() {
           </p>
         )}
 
-        <Field label="API Key" noteLayout="stacked" note="在 RAGFlow 的「设置 → API」里创建">
+        <Field label="API Key" noteLayout="stacked" note="Created in RAGFlow Settings → API">
           <SecretInput
             value={config.apiKey}
             onChange={(apiKey) => update(() => ({ apiKey }))}
@@ -115,11 +116,11 @@ export function ExternalKnowledgeCard() {
           />
         </Field>
 
-        {/* RAGFlow refuses a request without it, so it is not folded under 高级 */}
+        {/* RAGFlow refuses a request without it, so it is not folded under Advanced */}
         <Field
-          label="知识库 ID"
+          label="Knowledge Base ID"
           noteLayout="stacked"
-          note="RAGFlow 必填：打开知识库，页面地址末尾那串 ID"
+          note="Required by RAGFlow: the ID at the end of the knowledge base page URL"
         >
           <Input
             className="w-60 shrink-0 bg-white"
@@ -131,17 +132,17 @@ export function ExternalKnowledgeCard() {
 
         <Advanced>
           <Field
-            label="每次最多"
-            note={`${TOP_K_RANGE.min}–${TOP_K_RANGE.max} 段，合计不超过 6000 字`}
+            label="Max Passages"
+            note={`${TOP_K_RANGE.min}–${TOP_K_RANGE.max} chunks, up to 6,000 chars total`}
           >
             <NumberInput
               value={config.topK}
               step={1}
-              suffix="段"
+              suffix="chunks"
               onCommit={(topK) => update(() => ({ topK }))}
             />
           </Field>
-          <Field label="最低相关度" note="0–1，低于它的片段不要；0 为不过滤">
+          <Field label="Min Score" note="0–1, filter chunks below threshold (0 = no filter)">
             <NumberInput
               value={config.scoreThreshold}
               step={0.05}
@@ -149,13 +150,13 @@ export function ExternalKnowledgeCard() {
             />
           </Field>
           <Field
-            label="超时"
-            note={`${TIMEOUT_RANGE.min / 1000}–${TIMEOUT_RANGE.max / 1000} 秒，超过就不带资料直接作答`}
+            label="Timeout"
+            note={`${TIMEOUT_RANGE.min / 1000}–${TIMEOUT_RANGE.max / 1000}s; proceeds without retrieval on timeout`}
           >
             <NumberInput
               value={config.timeoutMs / 1000}
               step={0.5}
-              suffix="秒"
+              suffix="s"
               onCommit={(seconds) => update(() => ({ timeoutMs: Math.round(seconds * 1000) }))}
             />
           </Field>
@@ -240,7 +241,7 @@ function TestPanel({ config, disabled }: { config: ExternalKnowledgeSettings; di
       if (id === generation.current) setResult(tested)
     } catch {
       if (id === generation.current)
-        setResult({ ok: false, elapsedMs: 0, records: [], message: '测试失败，请重试' })
+        setResult({ ok: false, elapsedMs: 0, records: [], message: 'Test failed, please retry' })
     } finally {
       if (id === generation.current) setBusy(false)
     }
@@ -254,7 +255,7 @@ function TestPanel({ config, disabled }: { config: ExternalKnowledgeSettings; di
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && !disabled && query.trim() && !busy && run()}
-          placeholder="输入一个问题，试试能检索到什么"
+          placeholder="Enter a test query to check retrieval"
         />
         <Button
           size="sm"
@@ -262,7 +263,7 @@ function TestPanel({ config, disabled }: { config: ExternalKnowledgeSettings; di
           disabled={disabled || !query.trim() || busy}
           onClick={run}
         >
-          {busy ? <LoaderCircle aria-label="正在检索" className="h-4 w-4 animate-spin" /> : '测试'}
+          {busy ? <LoaderCircle aria-label="Retrieving" className="h-4 w-4 animate-spin" /> : 'Test'}
         </Button>
       </div>
       {result && (
@@ -270,16 +271,16 @@ function TestPanel({ config, disabled }: { config: ExternalKnowledgeSettings; di
           <p className={result.ok ? 'text-green-700' : 'text-red-700'}>
             {result.ok
               ? result.records.length > 0
-                ? `检索到 ${result.records.length} 段`
-                : '连接正常，但没有检索到相关资料'
+                ? `Retrieved ${result.records.length} chunks`
+                : 'Connected, but no matching chunks found'
               : result.message}
-            <span className="ml-2 text-gray-600">耗时 {result.elapsedMs} ms</span>
+            <span className="ml-2 text-gray-600">{result.elapsedMs} ms</span>
           </p>
           {result.records.map((record, i) => (
             <div key={i} className="rounded bg-white/50 p-2">
               <div className="mb-1 flex justify-between gap-2 text-gray-600">
-                <span className="truncate">{record.title || `第 ${i + 1} 段`}</span>
-                {record.score !== undefined && <span>相关度 {record.score.toFixed(2)}</span>}
+                <span className="truncate">{record.title || `Chunk ${i + 1}`}</span>
+                {record.score !== undefined && <span>Score {record.score.toFixed(2)}</span>}
               </div>
               <p className="line-clamp-4 whitespace-pre-wrap">{record.content}</p>
             </div>

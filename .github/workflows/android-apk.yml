@@ -1,0 +1,64 @@
+name: Build Standalone Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies (skip Electron binary download)
+        run: npm ci --ignore-scripts
+
+      - name: Build mobile web bundle & sync Capacitor Android
+        run: npm run cap:sync
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare APK asset
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Shiping-Mobile.apk
+
+      - name: Upload Shiping Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shiping-mobile-apk
+          path: Shiping-Mobile.apk
+
+      - name: Publish Direct 1-Click APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: Shiping Mobile APK (Latest)
+          body: Direct 1-click installable Android APK for Shiping Mobile.
+          files: Shiping-Mobile.apk
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

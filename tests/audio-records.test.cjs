@@ -17,7 +17,7 @@ test('legacy and single-system Markdown retain the exact original bytes', () => 
         utterances: [{ id: 1, text: '第一句\n第二行', final: true, source }],
         hints: []
       }),
-      '# 对话记录 2026-11-08 09:05\n\n**对方**\n\n> 第一句 第二行\n'
+      '# Conversation Log 2026-11-08 09:05\n\n**Other Party**\n\n> 第一句 第二行\n'
     )
   }
 })
@@ -31,7 +31,7 @@ test('mixed-source Markdown identifies actual self speech and preserves order', 
     ],
     hints: []
   })
-  assert.match(text, /> 对方：问题\n>\n> 我（实际回答）：实际回答\n>\n> 对方：追问/)
+  assert.match(text, /> Other Party: 问题\n>\n> Me \(Actual Answer\): 实际回答\n>\n> Other Party: 追问/)
 })
 
 function phone() {
@@ -129,12 +129,12 @@ function phone() {
 test('phone keeps legacy all-system rendering and escapes/source-labels mixed speech', async () => {
   const h = phone()
   const legacy = await h.state([{ id: 1, text: '原文', final: true }])
-  assert.match(legacy, /<div class="who">对方<\/div><div class="bubble"><p>原文<\/p>/)
+  assert.match(legacy, /<div class="who">Speaker<\/div><div class="bubble"><p>原文<\/p>/)
   const mixed = await h.state([
     { id: 1, text: '问题', final: true, source: 'system' },
     { id: 2, text: '我说<script>', final: false, source: 'microphone' }
   ])
-  assert.match(mixed, /我（实际回答）/)
+  assert.match(mixed, /Me \(Actual Reply\)/)
   assert.match(mixed, /我说&lt;script&gt;/)
   assert.doesNotMatch(mixed, /我说<script>/)
 })
@@ -162,8 +162,8 @@ test('desktop transcript identifies own speech separately from the other side', 
     '@/lib/store/conversation': { useConversationStore: (f) => f({ utterances, hints: [] }) }
   })
   const html = renderToStaticMarkup(React.createElement(TranscriptPanel))
-  assert.match(html, /我（实际回答）/)
-  assert.match(html, /对方：/)
+  assert.match(html, /Me \(Actual Reply\)/)
+  assert.match(html, /Speaker: /)
 })
 
 test('fresh and persisted settings keep microphone capture opt-in and distinct input IDs', () => {

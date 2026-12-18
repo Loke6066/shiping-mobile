@@ -69,9 +69,10 @@ export async function retrieveExternal(
     return parseRecords(body, config)
   } catch (error) {
     if (signal?.aborted) throw signal.reason ?? error
-    if (timeout.aborted) throw new Error(`${config.timeoutMs / 1000} 秒内没有响应`)
+    if (timeout.aborted)
+      throw new Error(`No response within ${config.timeoutMs / 1000} seconds`)
     const code = error instanceof Error ? error.message.match(/net::ERR_[A-Z_]+/)?.[0] : undefined
-    if (code) throw new Error(`无法连接（${code}）`)
+    if (code) throw new Error(`Unable to connect (${code})`)
     throw error
   }
 }
@@ -88,7 +89,7 @@ function httpMessage(status: number, body: string): string {
   } catch {
     // Not JSON: the status alone says enough
   }
-  return `返回 HTTP ${status}${typeof detail === 'string' && detail ? `：${detail.slice(0, 200)}` : ''}`
+  return `HTTP ${status}${typeof detail === 'string' && detail ? `: ${detail.slice(0, 200)}` : ''}`
 }
 
 /**
@@ -97,15 +98,15 @@ function httpMessage(status: number, body: string): string {
  * budget. Records without text are skipped; the service's order is kept.
  */
 function parseRecords(body: string, config: ExternalKnowledgeSettings): ExternalRecord[] {
-  if (body.length > MAX_RESPONSE_CHARS) throw new Error('返回内容过大')
+  if (body.length > MAX_RESPONSE_CHARS) throw new Error('Response is too large')
   let data: unknown
   try {
     data = JSON.parse(body)
   } catch {
-    throw new Error('返回的不是有效的 JSON')
+    throw new Error('Response is not valid JSON')
   }
   const list = (data as { records?: unknown })?.records
-  if (!Array.isArray(list)) throw new Error('返回内容缺少 records 数组')
+  if (!Array.isArray(list)) throw new Error('Response is missing the records array')
 
   const records: ExternalRecord[] = []
   let room = EXTERNAL_CONTEXT_CHARS
@@ -158,7 +159,7 @@ export async function getExternalReference(
     if (signal?.aborted) throw error
     console.error('External knowledge retrieval failed:', error)
     const reason = error instanceof Error ? error.message : String(error)
-    notify(`外部知识库：${reason}；本轮未带检索资料`)
+    notify(`External Knowledge Base: ${reason}; retrieval skipped for this turn`)
     return ''
   }
 }

@@ -58,12 +58,12 @@ type ApiError = Error & {
 export function extractErrorMessage(error: unknown): string {
   const message = platformErrorMessage(error)
   if (!isContextOverflow(error)) return message
-  return `请求内容超出了模型能处理的长度，请到「设置 → 资料库」少用一些资料，或换一个上下文更长的模型（${message}）`
+  return `Request exceeded the model context length. Select fewer materials in Settings -> Knowledge Base or switch to a model with a larger context window (${message})`
 }
 
 function platformErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) {
-    return String(error) || '未知错误'
+    return String(error) || 'Unknown error'
   }
 
   // Try to extract responseBody from AI SDK errors
@@ -88,7 +88,7 @@ function platformErrorMessage(error: unknown): string {
   }
 
   // Fallback to error message
-  return networkErrorMessage(error.message) ?? (error.message || '未知错误')
+  return networkErrorMessage(error.message) ?? (error.message || 'Unknown error')
 }
 
 /**
@@ -100,15 +100,15 @@ function networkErrorMessage(message: string): string | undefined {
   const code = message.match(/net::ERR_[A-Z_]+/)?.[0]
   if (!code) return undefined
   const what = /PROXY|SOCKS|TUNNEL/.test(code)
-    ? '代理连接失败'
+    ? 'Proxy connection failed'
     : /TIMED_OUT/.test(code)
-      ? '连接超时'
+      ? 'Connection timed out'
       : /NAME_NOT_RESOLVED/.test(code)
-        ? '域名解析失败'
+        ? 'DNS resolution failed'
         : /CERT|SSL/.test(code)
-          ? 'TLS 证书验证失败'
-          : '无法连接到 AI 接口'
-  return `${what}，请检查 API 地址、网络和「设置 → 网络代理」（${code}）`
+          ? 'TLS certificate verification failed'
+          : 'Unable to connect to the AI endpoint'
+  return `${what}. Check the API URL, network, and Settings -> Network Proxy (${code})`
 }
 
 /**

@@ -102,13 +102,28 @@ const defaultShortcuts: Record<string, Omit<Shortcut, 'defaultKey'>> = {
   },
   generateHint: {
     action: 'generateHint',
-    key: `${platformAlt}+G`,
+    key: isMac ? 'Alt+G' : 'CommandOrControl+Space',
     category: 'Conversation'
   },
   toggleHintMode: {
     action: 'toggleHintMode',
     key: `${platformAlt}+Shift+G`,
     category: 'Conversation'
+  },
+  toggleReadingLock: {
+    action: 'toggleReadingLock',
+    key: `${platformAlt}+L`,
+    category: 'Conversation'
+  },
+  advanceTeleprompter: {
+    action: 'advanceTeleprompter',
+    key: `${platformAlt}+N`,
+    category: 'Conversation'
+  },
+  toggleWebcamOverlay: {
+    action: 'toggleWebcamOverlay',
+    key: 'CommandOrControl+Shift+W',
+    category: 'Window Management'
   },
   stopSolutionStream: {
     action: 'stopSolutionStream',

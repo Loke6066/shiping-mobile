@@ -197,7 +197,7 @@ function createPickerWindow(display: Display): BrowserWindow {
     visibleOnFullScreen: true,
     skipTransformProcessType: true
   })
-  registerStealthWindow(window, '识屏 · 框选区域')
+  registerStealthWindow(window, 'Shiping · Select Region')
   // Mixed-DPI setups on Windows can size a window created with bounds slightly off
   window.setBounds(display.bounds)
 

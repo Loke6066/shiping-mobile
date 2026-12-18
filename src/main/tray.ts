@@ -39,25 +39,25 @@ function openSettings(): void {
 
 /** 框选追加截图's item; without a conversation it would only repeat 框选识别, so it says why it is off */
 function snipAppendLabel(): string {
-  if (!state.inCoderPage) return '框选追加截图（需在截图模式下）'
-  return hasScreenshotConversation() ? '框选追加截图' : '框选追加截图（当前没有对话）'
+  if (!state.inCoderPage) return 'Snip & Append (Requires Screenshot Mode)'
+  return hasScreenshotConversation() ? 'Snip & Append' : 'Snip & Append (No Active Conversation)'
 }
 
 /**
- * What `hideOrShowMainWindow` will do. While the 极简悬浮条 stands in for the
- * window it hides / shows the bar, so 显示窗口 would only make the bar vanish
+ * What `hideOrShowMainWindow` will do. While the Mini Bar stands in for the
+ * window it hides / shows the bar, so Show Window would only make the bar vanish
  */
 function windowItemLabel(): string {
-  if (inMiniBar()) return isMiniBarVisible() ? '隐藏悬浮条' : '显示悬浮条'
-  return isMainWindowShown() ? '隐藏窗口' : '显示窗口'
+  if (inMiniBar()) return isMiniBarVisible() ? 'Hide Mini Bar' : 'Show Mini Bar'
+  return isMainWindowShown() ? 'Hide Window' : 'Show Window'
 }
 
 /** Built on every opening, so it reflects the window and the shortcuts as they are now */
 function buildMenu(): Menu {
   return Menu.buildFromTemplate([
     {
-      // Like the shortcut, it works only with 截图模式's page loaded, hidden or not
-      label: state.inCoderPage ? '框选识别' : '框选识别（需在截图模式下）',
+      // Like the shortcut, it works only with Screenshot Mode's page loaded, hidden or not
+      label: state.inCoderPage ? 'Snip Region' : 'Snip Region (Requires Screenshot Mode)',
       enabled: state.inCoderPage,
       accelerator: registeredShortcut('snipScreenshot'),
       registerAccelerator: false,
@@ -77,9 +77,9 @@ function buildMenu(): Menu {
       registerAccelerator: false,
       click: () => runShortcutAction('hideOrShowMainWindow')
     },
-    { label: '设置…', click: openSettings },
+    { label: 'Settings...', click: openSettings },
     { type: 'separator' },
-    { label: '退出识屏', click: () => app.quit() }
+    { label: 'Quit Shiping', click: () => app.quit() }
   ])
 }
 

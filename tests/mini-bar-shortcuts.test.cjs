@@ -289,10 +289,16 @@ test('a phone command off the mode pages says so instead of acting blindly', (t)
   // 设置页: no capture region and no page to turn
   f.state.inCoderPage = false
   f.state.inSettingsPage = true
-  assert.deepEqual(f.command('screenshot'), { ok: false, message: '电脑当前不在截图模式' })
-  assert.deepEqual(f.command('append'), { ok: false, message: '电脑当前不在截图模式' })
-  assert.deepEqual(f.command('pageUp'), { ok: false, message: '电脑当前没有可以翻的页' })
-  assert.deepEqual(f.command('pageDown'), { ok: false, message: '电脑当前没有可以翻的页' })
+  assert.deepEqual(f.command('screenshot'), { ok: false, message: 'Desktop is not in Screenshot Mode' })
+  assert.deepEqual(f.command('append'), { ok: false, message: 'Desktop is not in Screenshot Mode' })
+  assert.deepEqual(f.command('pageUp'), {
+    ok: false,
+    message: 'No scrollable page is currently active on desktop'
+  })
+  assert.deepEqual(f.command('pageDown'), {
+    ok: false,
+    message: 'No scrollable page is currently active on desktop'
+  })
   // The phone's press never leaves the page, unlike a shortcut
   assert.equal(f.state.inCoderPage, false)
   assert.equal(f.state.inConversationPage, false)
@@ -333,14 +339,17 @@ test('a phone tab says when the switch stops listening, and leaves the settings 
   f.state.inConversationPage = false
   f.state.inCoderPage = true
   f.pageChanged()
-  assert.deepEqual(await result, { ok: true, message: '已切到截图模式，监听已停止' })
+  assert.deepEqual(await result, {
+    ok: true,
+    message: 'Switched to Screenshot Mode; listening stopped'
+  })
   // The settings page is in use at the desktop
   f.state.inCoderPage = false
   f.state.inSettingsPage = true
   sent.length = 0
   assert.deepEqual(await f.command('conversationMode'), {
     ok: false,
-    message: '电脑当前在设置或帮助页，回到截图或对话模式后再切'
+    message: 'Desktop is currently on Settings or Help; return to Screenshot or Live Mode first'
   })
   assert.deepEqual(sent, [])
 })
@@ -350,7 +359,10 @@ test('a phone tab the desktop never follows is answered no', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const result = f.command('conversationMode')
   t.mock.timers.tick(3000)
-  assert.deepEqual(await result, { ok: false, message: '电脑没有切过去，请再试一次' })
+  assert.deepEqual(await result, {
+    ok: false,
+    message: 'Desktop did not switch modes; please try again'
+  })
 })
 
 test('对话模式 buttons on a phone: a hint, and listening started or stopped by name', (t) => {
@@ -358,14 +370,20 @@ test('对话模式 buttons on a phone: a hint, and listening started or stopped 
   const sent = []
   f.window.webContents.send = (channel, ...args) => sent.push([channel, ...args])
   // 截图模式 on screen: nothing of 对话模式's runs
-  assert.deepEqual(f.command('hint'), { ok: false, message: '电脑当前不在对话模式' })
-  assert.deepEqual(f.command('startListening'), { ok: false, message: '电脑当前不在对话模式' })
+  assert.deepEqual(f.command('hint'), { ok: false, message: 'Desktop is not in Live Mode' })
+  assert.deepEqual(f.command('startListening'), {
+    ok: false,
+    message: 'Desktop is not in Live Mode'
+  })
   assert.deepEqual(sent, [])
   f.state.inCoderPage = false
   f.state.inConversationPage = true
   assert.deepEqual(f.command('hint'), { ok: true })
   f.setHintResult(false)
-  assert.deepEqual(f.command('hint'), { ok: false, message: '还没有识别到对方说话' })
+  assert.deepEqual(f.command('hint'), {
+    ok: false,
+    message: 'No speech from the other party detected yet'
+  })
   assert.deepEqual(f.command('startListening'), { ok: true })
   assert.deepEqual(f.command('stopListening'), { ok: true })
   assert.deepEqual(sent, [
@@ -376,7 +394,7 @@ test('对话模式 buttons on a phone: a hint, and listening started or stopped 
   f.settings.dashscopeApiKey = ''
   assert.deepEqual(f.command('startListening'), {
     ok: false,
-    message: '电脑上还没填写百炼平台 API Key，无法监听'
+    message: 'Voice API Key is not configured on desktop; cannot start listening'
   })
 })
 

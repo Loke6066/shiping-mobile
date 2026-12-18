@@ -5,6 +5,7 @@ import { useTranscriptionStore } from '@/lib/store/transcription'
 import { useSolutionStore, VOICE_ERROR_TITLE } from '@/lib/store/solution'
 import { describeCaptureError, startAudioCapture, stopAudioCapture } from '@/lib/audio-capture'
 import { useModePage } from '@/lib/use-mode-page'
+import { buildTranscriptionPrompt } from '../../../shared/interview-profile'
 
 import { AppHeader } from './AppHeader'
 import { AppContent } from './AppContent'
@@ -43,7 +44,7 @@ export default function CoderPage() {
         if (request === operation.current) setIsTranscribing(false)
       } else {
         if (!dashscopeApiKey) {
-          setErrorMessage('请先在设置中配置百炼平台 API Key', VOICE_ERROR_TITLE)
+          setErrorMessage('Please configure a voice recognition API key in Settings first', VOICE_ERROR_TITLE)
           return
         }
         starting.current = true
@@ -57,7 +58,9 @@ export default function CoderPage() {
           await startAudioCapture()
           if (request !== operation.current) return
           phase = 'asr'
-          await window.api.startTranscription(dashscopeApiKey)
+          const { candidateResume, jobDescription, domainKeywords } = useSettingsStore.getState()
+          const prompt = buildTranscriptionPrompt({ candidateResume, jobDescription, domainKeywords })
+          await window.api.startTranscription(dashscopeApiKey, prompt ? { prompt } : undefined)
           if (request !== operation.current) return
           setIsTranscribing(true)
           setErrorMessage(null)
@@ -67,7 +70,7 @@ export default function CoderPage() {
           stopAudioCapture()
           setErrorMessage(
             phase === 'capture'
-              ? describeCaptureError('启动录音失败', err)
+              ? describeCaptureError('Failed to start recording', err)
               : err instanceof Error
                 ? err.message
                 : String(err),
@@ -118,7 +121,7 @@ export default function CoderPage() {
   }, [])
 
   return (
-    <div className="relative h-screen">
+    <div className="relative h-dvh pb-[env(safe-area-inset-bottom)]">
       <AppHeader mode="screenshot" />
       <AppContent />
       <TranscriptionBar />

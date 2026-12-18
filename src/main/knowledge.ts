@@ -102,7 +102,7 @@ async function addDoc(
 ): Promise<KnowledgeDoc> {
   const doc: KnowledgeDoc = {
     id: randomUUID(),
-    name: tidyName(name, `资料${load().length + 1}`),
+    name: tidyName(name, `Material ${load().length + 1}`),
     ...(source ? { source: source.name, sourcePath: source.path } : {}),
     ...measure(text),
     // Most material (a resume, prepared answers) helps in both modes
@@ -153,7 +153,7 @@ async function updateDoc(id: string, patch: KnowledgePatch): Promise<KnowledgeDo
 /** Read the file it came from again; keeps its name and modes */
 async function reimportDoc(id: string): Promise<{ doc?: KnowledgeDoc; error?: string }> {
   const doc = load().find((d) => d.id === id)
-  if (!doc?.sourcePath) return { error: '这份资料不是从文件导入的' }
+  if (!doc?.sourcePath) return { error: 'This material was not imported from a file' }
   try {
     const text = await extractFileText(doc.sourcePath)
     return { doc: (await updateDoc(id, { text })) ?? undefined }
@@ -169,7 +169,7 @@ async function removeDoc(id: string): Promise<void> {
   list.splice(index, 1)
   texts.delete(id)
   await saveIndex()
-  await persist(() => unlink(textPath(id)).catch(() => {}))
+  await persist(() => unlink(textPath(id)).catch(() => { }))
 }
 
 /**
@@ -183,16 +183,16 @@ export function getKnowledgePrompt(mode: AppMode): string {
   if (used.length === 0) return ''
 
   const blocks = used.map(
-    (doc) => `<资料 name="${doc.name.replaceAll('"', "'")}">\n${texts.get(doc.id)}\n</资料>`
+    (doc) => `<reference name="${doc.name.replaceAll('"', "'")}">\n${texts.get(doc.id)}\n</reference>`
   )
   return [
-    '# 参考资料',
-    '以下是用户本人提供的资料（如简历、准备好的问答、笔记、参考文档），每份放在一个 <资料> 标签里。作答时：',
+    '# Reference Materials',
+    'Below are materials provided by the user (such as resume, prepared Q&As, notes, and reference docs), each inside a <reference> tag. When answering:',
     [
-      '- 问题与资料相关时，优先依据资料作答；涉及用户本人的经历时，以第一人称结合资料里的项目、数据和说法；',
-      '- 资料里有与问题对应的现成回答时，以它为准，保留其要点和说法；',
-      '- 资料与问题无关时忽略它，也不要提及资料本身；',
-      '- 分隔线之后的任务说明和输出格式要求优先于本节。'
+      '- When the question relates to the materials, prioritize answering based on them; for questions about the user’s own experience, speak in first person incorporating projects, metrics, and wording from the materials;',
+      '- When a ready-made answer in the materials matches the question, follow it and preserve its key points and phrasing;',
+      '- Ignore materials unrelated to the question, and do not mention the materials themselves;',
+      '- Task instructions and output format requirements after the divider take priority over this section.'
     ].join('\n'),
     ...blocks,
     '---'
@@ -216,14 +216,34 @@ function lastImportDir(): string | undefined {
 
 ipcMain.handle('knowledge:pick-files', async () => {
   const result = await dialog.showOpenDialog({
-    title: '导入资料',
+    title: 'Import Materials',
     defaultPath: lastImportDir(),
     properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'PDF、Word、Markdown、TXT', extensions: KNOWLEDGE_EXTENSIONS }]
+    filters: [{ name: 'PDF, Word, Markdown, TXT', extensions: KNOWLEDGE_EXTENSIONS }]
   })
   if (result.canceled || result.filePaths.length === 0) return null
   return importFiles(result.filePaths)
 })
+
+ipcMain.handle(
+  'knowledge:pick-text-file',
+  async (): Promise<{ name: string; text: string } | { error: string } | null> => {
+    const result = await dialog.showOpenDialog({
+      title: 'Import Document Text',
+      defaultPath: lastImportDir(),
+      properties: ['openFile'],
+      filters: [{ name: 'PDF, Word, Markdown, TXT', extensions: KNOWLEDGE_EXTENSIONS }]
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    const filePath = result.filePaths[0]
+    try {
+      const text = await extractFileText(filePath)
+      return { name: basename(filePath), text }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+)
 
 ipcMain.handle('knowledge:import-files', (_event, paths: string[]) => importFiles(paths))
 

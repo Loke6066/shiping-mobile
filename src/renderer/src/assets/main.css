@@ -10,7 +10,8 @@
 }
 
 #app-header {
-  @apply h-9;
+  min-height: calc(36px + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
   background: var(--app-header-bg);
   color: var(--app-header-fg);
   border-bottom: 1px solid var(--app-header-border);
@@ -28,7 +29,7 @@
 }
 
 #app-content {
-  @apply h-[calc(100vh-36px)];
+  height: calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   background: var(--app-surface-bg);
   color: var(--app-surface-fg);
 }
@@ -188,6 +189,10 @@
  */
 html {
   overflow: hidden;
+}
+
+html[data-mobile-standalone='true'] body {
+  background: var(--app-surface-bg);
 }
 
 /*

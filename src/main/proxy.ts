@@ -40,7 +40,7 @@ export async function fetchWithProxy(
 ): Promise<Response> {
   const target = input instanceof URL ? input.href : typeof input === 'string' ? input : input.url
   if (!['http:', 'https:'].includes(new URL(target).protocol)) {
-    throw new Error('API 请求仅支持 HTTP 或 HTTPS')
+    throw new Error('API requests only support HTTP or HTTPS')
   }
   const ses = await getProxySession(proxy)
   return ses.fetch(input instanceof URL ? input.href : input, { ...init, credentials: 'omit' })
@@ -52,7 +52,7 @@ async function timed<T>(work: (signal: AbortSignal) => Promise<T>, timeoutMs: nu
   let timer: ReturnType<typeof setTimeout>
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      const error = new Error('请求超时')
+      const error = new Error('Request timed out')
       error.name = 'TimeoutError'
       controller.abort(error)
       reject(error)
@@ -67,12 +67,15 @@ async function timed<T>(work: (signal: AbortSignal) => Promise<T>, timeoutMs: nu
 
 function networkError(error: unknown): string {
   const text = error instanceof Error ? `${error.name} ${error.message}` : ''
-  if (/timeout|timed.out/i.test(text)) return '请求超时，请检查代理是否运行及当前线路'
+  if (/timeout|timed.out/i.test(text))
+    return 'Request timed out; check whether the proxy is running and reachable'
   if (/proxy|socks|tunnel/i.test(text))
-    return '代理连接失败，请检查协议、地址和端口；不支持需要认证的代理'
-  if (/cert|ssl/i.test(text)) return 'TLS 证书验证失败，请检查证书或代理配置'
-  if (/name.not.resolved|dns/i.test(text)) return '域名解析失败，请检查 API 地址或代理 DNS'
-  return '无法连接，请检查 API 地址、网络及代理配置'
+    return 'Proxy connection failed; check protocol, host, and port (authenticated proxies are not supported)'
+  if (/cert|ssl/i.test(text))
+    return 'TLS certificate verification failed; check certificates or proxy settings'
+  if (/name.not.resolved|dns/i.test(text))
+    return 'DNS resolution failed; check the API URL or proxy DNS settings'
+  return 'Unable to connect; check the API URL, network, and proxy settings'
 }
 
 export async function detectSystemProxy(baseURL: string): Promise<ProxyDetection> {
@@ -88,12 +91,14 @@ export async function detectSystemProxy(baseURL: string): Promise<ProxyDetection
 }
 
 function httpMessage(status: number): string {
-  if (status >= 200 && status < 300) return '网络连接正常，模型列表接口可访问'
-  if (status === 401) return '网络已连通；API Key 无效或未填写'
-  if (status === 403) return '网络已连通；请检查 API 权限或网关访问限制'
-  if (status === 404) return '网络已连通；该地址没有模型列表接口，请确认 API Base URL'
-  if (status === 407) return '代理要求身份认证，当前不支持此类代理'
-  return `已收到 HTTP ${status}，请检查服务端或网关状态`
+  if (status >= 200 && status < 300) return 'Network connected and /models endpoint is reachable'
+  if (status === 401) return 'Network connected; API Key is invalid or missing'
+  if (status === 403) return 'Network connected; check API permissions or gateway restrictions'
+  if (status === 404)
+    return 'Network connected; no /models endpoint at this URL, verify API Base URL'
+  if (status === 407)
+    return 'Proxy requires authentication; authenticated proxies are not supported'
+  return `Received HTTP ${status}; check server or gateway status`
 }
 
 export async function testProxyConnection(

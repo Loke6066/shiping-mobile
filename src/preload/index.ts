@@ -44,6 +44,9 @@ const api = {
   },
   // Get app settings
   getAppSettings: () => ipcRenderer.invoke('getAppSettings'),
+  // Read Groq / OpenAI keys seeded from .env
+  getEnvProviderKeys: () =>
+    ipcRenderer.invoke('getEnvProviderKeys') as Promise<{ groq: string; openai: string }>,
   // Update app settings
   updateAppSettings: (settings: Partial<AppSettings>) =>
     ipcRenderer.invoke('updateAppSettings', settings),
@@ -110,6 +113,14 @@ const api = {
   // Set click-through from the settings page; returns the state main ended up in
   setIgnoreMouse: (ignore: boolean) =>
     ipcRenderer.invoke('setIgnoreMouse', ignore) as Promise<boolean>,
+  toggleWebcamOverlay: () =>
+    ipcRenderer.invoke('window:toggle-webcam-overlay') as Promise<boolean>,
+  onWebcamOverlayChanged: (callback: (docked: boolean) => void) => {
+    ipcRenderer.on('webcam-overlay-changed', (_event, docked: boolean) => callback(docked))
+  },
+  removeWebcamOverlayChangedListener: () => {
+    ipcRenderer.removeAllListeners('webcam-overlay-changed')
+  },
 
   // Settings the toolbar window needs, pushed from main (its own store is a separate copy)
   onSyncToolbarSettings: (
@@ -390,8 +401,17 @@ const api = {
   getConversationSnapshot: () =>
     ipcRenderer.invoke('conversation:get-snapshot') as Promise<ConversationSnapshot>,
   requestHint: () => ipcRenderer.invoke('conversation:request-hint'),
+  askConversationQuestion: (question: string) =>
+    ipcRenderer.invoke('conversation:ask-question', question) as Promise<boolean>,
+  syncDraftQuestion: (text: string) =>
+    ipcRenderer.invoke('conversation:set-draft', text) as Promise<void>,
+  syncConversationUiState: (patch: { autoScrollEnabled?: boolean; sceneName?: string }) =>
+    ipcRenderer.invoke('conversation:sync-ui-state', patch) as Promise<void>,
   stopHints: () => ipcRenderer.invoke('conversation:stop-hints'),
   clearConversation: () => ipcRenderer.invoke('conversation:clear'),
+  readClipboardText: () => ipcRenderer.invoke('clipboard:read-text') as Promise<string>,
+  writeClipboardText: (text: string) =>
+    ipcRenderer.invoke('clipboard:write-text', text) as Promise<void>,
   // Starting to listen failed in the page (the audio capture, or recognition): for the phones
   reportListenFailure: (message: string) =>
     ipcRenderer.invoke('conversation:listen-failed', message),
@@ -415,9 +435,32 @@ const api = {
   onConversationNotice: (callback: (message: string) => void) => {
     ipcRenderer.on('conversation-notice', (_event, message: string) => callback(message))
   },
+  onConversationDraftUpdated: (callback: (text: string) => void) => {
+    ipcRenderer.on('conversation-draft-updated', (_event, text: string) => callback(text))
+  },
   // Shortcut or toolbar asked to flip between automatic and manual hints
   onToggleHintMode: (callback: () => void) => {
     ipcRenderer.on('toggle-hint-mode', () => callback())
+  },
+  onSetHintMode: (callback: (mode: 'auto' | 'manual') => void) => {
+    ipcRenderer.on('set-hint-mode', (_event, mode: 'auto' | 'manual') => callback(mode))
+  },
+  onToggleTranscript: (callback: (hidden: boolean) => void) => {
+    ipcRenderer.on('toggle-transcript', (_event, hidden: boolean) => callback(hidden))
+  },
+  onToggleTeleprompter: (callback: (enabled: boolean) => void) => {
+    ipcRenderer.on('toggle-teleprompter', (_event, enabled: boolean) => callback(enabled))
+  },
+  onSetAutoScroll: (callback: (patch: { enabled?: boolean; speed?: number }) => void) => {
+    ipcRenderer.on('set-auto-scroll', (_event, patch: { enabled?: boolean; speed?: number }) =>
+      callback(patch)
+    )
+  },
+  onToggleReadingLock: (callback: () => void) => {
+    ipcRenderer.on('toggle-reading-lock', () => callback())
+  },
+  onAdvanceTeleprompter: (callback: () => void) => {
+    ipcRenderer.on('advance-teleprompter', () => callback())
   },
   removeConversationListeners: () => {
     for (const channel of [
@@ -427,7 +470,14 @@ const api = {
       'conversation-hint-chunk',
       'conversation-cleared',
       'conversation-notice',
-      'toggle-hint-mode'
+      'conversation-draft-updated',
+      'toggle-hint-mode',
+      'set-hint-mode',
+      'toggle-transcript',
+      'toggle-teleprompter',
+      'set-auto-scroll',
+      'toggle-reading-lock',
+      'advance-teleprompter'
     ]) {
       ipcRenderer.removeAllListeners(channel)
     }
@@ -439,6 +489,10 @@ const api = {
   // Open a file dialog and import what was picked; null if cancelled
   pickKnowledgeFiles: () =>
     ipcRenderer.invoke('knowledge:pick-files') as Promise<KnowledgeImportResult | null>,
+  pickTextFile: () =>
+    ipcRenderer.invoke('knowledge:pick-text-file') as Promise<
+      { name: string; text: string } | { error: string } | null
+    >,
   importKnowledgeFiles: (paths: string[]) =>
     ipcRenderer.invoke('knowledge:import-files', paths) as Promise<KnowledgeImportResult>,
   createKnowledge: (name: string, text: string) =>

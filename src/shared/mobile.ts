@@ -8,7 +8,7 @@
  */
 
 import type { AppMode } from './api-profile'
-import type { HintCard, Utterance } from './conversation'
+import type { HintCard, HintMode, Utterance } from './conversation'
 
 export interface MobileAnswer {
   /** Bumped by every new screenshot (a new question); the page scrolls back to the top */
@@ -22,7 +22,9 @@ export interface MobileAnswer {
 
 export interface MobileConversation {
   utterances: Utterance[]
-  hints: Pick<HintCard, 'id' | 'fromId' | 'toId' | 'status' | 'text' | 'error'>[]
+  hints: (Pick<HintCard, 'id' | 'fromId' | 'toId' | 'status' | 'text' | 'error' | 'source' | 'latencyMs'> & {
+    reasoning?: string
+  })[]
   /**
    * Whether the other side is being listened to. With the main window folded
    * into the 极简悬浮条 the phone is the only place a recognition that stopped
@@ -31,6 +33,22 @@ export interface MobileConversation {
   listening: boolean
   /** Why recognition last failed, until it is started again */
   listenError?: string
+  /** Active Live Mode hint trigger mode (`auto` | `manual`) */
+  hintMode?: HintMode
+  /** Current Question Clipboard draft synced from desktop */
+  draftQuestion?: string
+  /** Whether desktop Speaker transcript panel is hidden */
+  transcriptHidden?: boolean
+  /** Whether Teleprompter focus mode is active */
+  teleprompterMode?: boolean
+  /** Whether Auto Scroll is enabled */
+  autoScrollEnabled?: boolean
+  /** Auto Scroll speed multiplier (0.2 .. 1) */
+  autoScrollSpeed?: number
+  /** Current Live Mode scene name */
+  sceneName?: string
+  /** Active desktop theme (`dark` | `light`) */
+  theme?: 'dark' | 'light'
 }
 
 export interface MobileState {
@@ -68,6 +86,21 @@ export type MobileCommand =
   | 'hint'
   | 'startListening'
   | 'stopListening'
+  | 'askQuestion'
+  | 'setDraftQuestion'
+  | 'setHintMode'
+  | 'clearConversation'
+  | 'toggleTranscript'
+  | 'toggleTeleprompter'
+  | 'setAutoScroll'
+
+export interface MobileCommandPayload {
+  text?: string
+  mode?: HintMode
+  enabled?: boolean
+  speed?: number
+  autoSubmit?: boolean
+}
 
 export interface MobileCommandResult {
   ok: boolean

@@ -15,9 +15,12 @@ interface AppState {
 interface AppStore extends AppState {
   /** A newer release main found; the header and the help page show it */
   update: AvailableUpdate | null
+  autoScrollEnabled: boolean
   setUpdate: (update: AvailableUpdate | null) => void
   setIgnoreMouse: (ignore: boolean) => void
   toggleIgnoreMouse: () => void
+  setAutoScrollEnabled: (enabled: boolean) => void
+  toggleAutoScroll: () => void
   /** Adopt what main reports; it sends its whole state, of which these are the fields used here */
   syncAppState: (state: AppState) => void
 }
@@ -32,6 +35,7 @@ const defaultState: AppState = {
 export const useAppStore = create<AppStore>()((set) => ({
   ...defaultState,
   update: null,
+  autoScrollEnabled: false,
   setUpdate: (update) => {
     set({ update })
   },
@@ -40,6 +44,12 @@ export const useAppStore = create<AppStore>()((set) => ({
   },
   toggleIgnoreMouse: () => {
     set((state) => ({ ignoreMouse: !state.ignoreMouse }))
+  },
+  setAutoScrollEnabled: (autoScrollEnabled) => {
+    set({ autoScrollEnabled })
+  },
+  toggleAutoScroll: () => {
+    set((state) => ({ autoScrollEnabled: !state.autoScrollEnabled }))
   },
   syncAppState: (state) => {
     set({

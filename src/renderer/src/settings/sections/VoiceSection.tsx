@@ -29,35 +29,36 @@ export function VoiceSection() {
   }, [])
 
   return (
-    <SettingsCard Icon={Mic} title="语音">
+    <SettingsCard Icon={Mic} title="Voice Recognition">
       <div className="space-y-4">
         <Field
-          label="百炼平台 API Key"
+          label="Voice API Key (Groq / DashScope)"
           note={
             <>
-              从阿里云
+              Use a Groq API Key (<code className="text-[11px]">gsk_...</code> for Groq Whisper) or
+              an Alibaba{' '}
               <a
                 href="https://bailian.console.aliyun.com/cn-beijing?tab=model#/api-key"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-0.5 text-blue-700 hover:underline"
               >
-                百炼平台
-              </a>
-              获取；对话模式必填，截图模式不用语音转录可跳过
+                DashScope
+              </a>{' '}
+              API Key. Required for Live Mode; optional for Screenshot Mode.
             </>
           }
         >
           <SecretInput
             value={dashscopeApiKey}
             onChange={(value) => updateSetting('dashscopeApiKey', value)}
-            placeholder="输入百炼平台 API Key"
+            placeholder="Enter Groq (gsk_...) or DashScope Key"
           />
         </Field>
 
         <Field
-          label="对方音源"
-          note="默认捕获系统音频，即会议里对方的声音；也可以选虚拟声卡等输入设备。截图模式的语音转录也用它。自己的麦克风在「设置 → 对话模式」单独选"
+          label="Speaker Audio Source"
+          note="Captures system audio (other party in meetings) by default, or select a virtual audio input device"
         >
           <Select
             value={audioInputDeviceId || 'system'}
@@ -66,10 +67,10 @@ export function VoiceSection() {
             }
           >
             <SelectTrigger className="w-60 shrink-0 bg-white">
-              <SelectValue placeholder="系统音频（默认）" />
+              <SelectValue placeholder="System Audio (Default)" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="system">系统音频（默认）</SelectItem>
+              <SelectItem value="system">System Audio (Default)</SelectItem>
               {audioDevices
                 .filter((d) => d.kind === 'audioinput' && d.deviceId)
                 .map((d) => (
@@ -79,14 +80,17 @@ export function VoiceSection() {
                 ))}
               {audioInputDeviceId &&
                 !audioDevices.some((d) => d.deviceId === audioInputDeviceId) && (
-                  <SelectItem value={audioInputDeviceId}>{audioInputDeviceId}（已保存）</SelectItem>
+                  <SelectItem value={audioInputDeviceId}>{audioInputDeviceId} (Saved)</SelectItem>
                 )}
             </SelectContent>
           </Select>
         </Field>
 
         <Advanced defaultOpen={!!audioOutputDeviceId}>
-          <Field label="音频输出设备" note="识别时不播放声音，这一项不影响识别">
+          <Field
+            label="Audio Output Device"
+            note="Audio is muted during recognition; does not affect transcription"
+          >
             <Select
               value={audioOutputDeviceId || 'default'}
               onValueChange={(val) =>
@@ -94,10 +98,10 @@ export function VoiceSection() {
               }
             >
               <SelectTrigger className="w-60 shrink-0 bg-white">
-                <SelectValue placeholder="默认设备" />
+                <SelectValue placeholder="Default Device" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="default">默认设备</SelectItem>
+                <SelectItem value="default">Default Device</SelectItem>
                 {audioDevices
                   .filter((d) => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default')
                   .map((d) => (

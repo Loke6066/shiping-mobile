@@ -9,7 +9,7 @@ export default function ShortcutRenderer({
   className?: string
 }) {
   // Cleared in the settings: the action has no key
-  const keys = shortcut ? getShortcutAcceleratorDisplay(shortcut).split('+') : ['未设置']
+  const keys = shortcut ? getShortcutAcceleratorDisplay(shortcut).split('+') : ['Not set']
   return (
     <span
       className={cn(

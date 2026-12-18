@@ -1,4 +1,4 @@
-import type { Server } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 
 export interface RelayFile {
   body: string | Buffer
@@ -20,8 +20,15 @@ export interface RelayOptions {
    * The public relay instead forwards the command to its `/host` socket.
    */
   onCommand?: (
-    action: string
+    action: string,
+    payload?: unknown
   ) => { ok: boolean; message?: string } | Promise<{ ok: boolean; message?: string }>
+  onHttpRequest?: (
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    securityHeaders: Record<string, string>
+  ) => boolean
   log?: (message: string) => void
 }
 

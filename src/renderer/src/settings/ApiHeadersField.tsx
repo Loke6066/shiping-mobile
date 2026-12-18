@@ -12,9 +12,9 @@ export function ApiHeadersField() {
     <div>
       <div className="flex items-start justify-between">
         <label className="text-sm font-medium">
-          自定义请求头
+          Custom Headers
           <span className="ml-2 text-xs font-light">
-            选填，部分平台或网关需要，每行一个「名称: 值」
+            Optional, required by some gateways, one &ldquo;Name: Value&rdquo; per line
           </span>
         </label>
         <Textarea
@@ -28,7 +28,10 @@ export function ApiHeadersField() {
       {invalidLines.length > 0 && (
         <p className="mt-1.5 flex items-start justify-end gap-1 text-right text-xs text-amber-800">
           <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
-          <span>第 {invalidLines.join('、')} 行会被忽略：应为「名称: 值」，且只能使用英文字符</span>
+          <span>
+            Line {invalidLines.join(', ')} will be ignored: must be &ldquo;Name: Value&rdquo; with
+            ASCII characters
+          </span>
         </p>
       )}
     </div>

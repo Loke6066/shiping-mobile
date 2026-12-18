@@ -69,7 +69,7 @@ function ViewerLink({
     <div className="flex items-start gap-4">
       <QrCode text={url} />
       <div className="min-w-0 space-y-2 text-xs">
-        <div>用手机相机或微信扫码，在浏览器里打开</div>
+        <div>Scan with your phone camera to open in a mobile browser</div>
         <div className="break-all text-gray-600 select-text">{url}</div>
         <div className="flex items-center gap-2">
           <Button
@@ -77,16 +77,16 @@ function ViewerLink({
             size="sm"
             onClick={() =>
               navigator.clipboard.writeText(url).then(
-                () => toast('链接已复制，可以发到手机上打开'),
-                () => toast.error('复制失败，请手动选中上面的链接复制')
+                () => toast('Link copied'),
+                () => toast.error('Copy failed — please select and copy the URL manually')
               )
             }
           >
-            复制链接
+            Copy Link
           </Button>
           <span className={full ? 'text-red-700' : 'text-gray-600'}>
-            {viewers > 0 ? `${viewers} 台手机在看` : '还没有手机连上'}
-            {maxViewers !== undefined && `（上限 ${maxViewers} 台${full ? '，已满' : ''}）`}
+            {viewers > 0 ? `${viewers} connected` : 'No phones connected yet'}
+            {maxViewers !== undefined && ` (max ${maxViewers}${full ? ', full' : ''})`}
           </span>
         </div>
       </div>
@@ -96,9 +96,9 @@ function ViewerLink({
 
 const STATE_TEXT: Record<MobileLinkState, string> = {
   off: '',
-  starting: '连接中…',
-  on: '已就绪',
-  error: '出错'
+  starting: 'Connecting...',
+  on: 'Ready',
+  error: 'Error'
 }
 
 function LinkState({ state, error }: { state: MobileLinkState; error?: string }) {
@@ -106,7 +106,7 @@ function LinkState({ state, error }: { state: MobileLinkState; error?: string })
   return (
     <div className={state === 'error' ? 'text-xs text-red-700' : 'text-xs text-gray-700'}>
       {STATE_TEXT[state]}
-      {error && `：${error}`}
+      {error && `: ${error}`}
     </div>
   )
 }
@@ -117,8 +117,8 @@ function MiniBarField() {
   const key = shortcuts.toggleMiniBar?.key
   return (
     <Field
-      label="极简悬浮条"
-      note="主窗口收起，屏幕上只留当前模式的几个按钮（截图 / 出提示、翻页、展开），解答和提示在手机上看；悬浮条和主窗口一样受隐身模式保护（是否生效要自己测试），按住左侧把手可拖动"
+      label="Mini Bar"
+      note="Collapses the main window into a compact floating bar while you view answers on your phone"
     >
       <div className="flex shrink-0 items-center gap-2">
         {key && <ShortcutRenderer shortcut={key} className="text-xs" />}
@@ -127,7 +127,7 @@ function MiniBarField() {
           size="sm"
           onClick={() => window.api.triggerAction('toggleMiniBar')}
         >
-          收起为悬浮条
+          Collapse to Mini Bar
         </Button>
       </div>
     </Field>
@@ -142,32 +142,31 @@ function Notes() {
       <ShortcutRenderer shortcut={shortcuts[action].key} className="mx-1 text-xs" />
     )
   return (
-    <Advanced label="使用须知">
+    <Advanced label="Usage Notes">
       <ul className="list-disc space-y-1.5 pl-4 text-xs text-gray-700">
         <li>
-          <b>电脑能打开、手机打不开</b>：多半是防火墙没放行。
+          <b>Phone cannot connect:</b> Usually blocked by your firewall.
           {isMac
-            ? '开着 macOS 防火墙时，在「系统设置 → 网络 → 防火墙 → 选项」里允许本应用的传入连接。'
-            : 'Windows 按网络类型（专用 / 公用）分别放行，换了 Wi-Fi 可能就不作数了：到「Windows 安全中心 → 防火墙和网络保护 → 允许应用通过防火墙」，给本应用勾上当前网络那一列。'}
-          另外手机不能连访客网络，手机上的代理 / VPN 请先关掉
+            ? ' Allow incoming connections for this app in System Settings → Network → Firewall → Options.'
+            : ' Allow this app through Windows Firewall for your current network profile (Private / Public).'}
+          {' '}Avoid guest Wi-Fi networks and disable VPN/proxy on the phone.
         </li>
-        <li>换了 Wi-Fi，电脑的地址会变，需要重新扫码</li>
+        <li>Changing Wi-Fi networks changes your IP address, so scan the new QR code.</li>
         <li>
-          电脑上按{key('pageUp')}/{key('pageDown')}翻页，手机跟着翻；手机底部有一排按钮，
-          随模式换：截图模式截图、追加截图，对话模式出提示、开始 /
-          停止监听，都能停止生成和上翻下翻； 手机顶部切换「截图解答 /
-          对话提示」时电脑跟着切换模式（从对话模式切走会停止监听）
+          Pressing {key('pageUp')}/{key('pageDown')} scrolls the phone view too; phone buttons can
+          trigger screenshots, hints, listening, stop, paging, and mode switching.
         </li>
         <li>
-          二维码链接相当于查看和操作密码，别外发；泄露了就点「更换二维码」（公网中转则换服务器密钥）
+          Keep the QR URL private — anyone with it can view and control the session. Click
+          &ldquo;Rotate QR Code&rdquo; anytime to revoke old links.
         </li>
-        <li>地址是 http:// 时内容明文传输，在公共 Wi-Fi 上留意</li>
+        <li>LAN links use plain http://; be mindful on untrusted public Wi-Fi.</li>
       </ul>
     </Advanced>
   )
 }
 
-/** 手机同步: the answers mirrored to a phone, over the LAN or through a public relay */
+/** Mobile sync: the answers mirrored to a phone, over the LAN or through a public relay */
 export function MobileSection() {
   const {
     mobileLanEnabled,
@@ -184,17 +183,17 @@ export function MobileSection() {
   const lanUrl = lanUrls[Math.min(addressIndex, lanUrls.length - 1)]
 
   return (
-    <SettingsCard Icon={Smartphone} title="手机同步">
+    <SettingsCard Icon={Smartphone} title="Mobile Sync">
       <div className="space-y-4">
         <p className="text-xs text-gray-700">
-          把截图模式的解答和对话模式的提示实时同步到手机浏览器上；手机上能切换电脑的模式，底部的按钮可以让电脑截图、出提示、开始
-          /
-          停止监听、停止生成和翻页。二维码扫了就能看，它只显示在本窗口里，靠隐身模式挡在屏幕共享之外；隐身关闭或失效时对方也能扫到，共享屏幕时最好不要打开这一页。
+          Mirror Screenshot answers and Live hints to your phone browser in real time, and control
+          capture, listening, mode switching, and scrolling from your phone. Avoid opening this page
+          while screen sharing if Stealth Mode is off.
         </p>
 
         <Field
-          label="局域网"
-          note={`手机和电脑连同一个 Wi-Fi 即可${isMac ? '' : '；首次开启弹出防火墙提示时请允许'}`}
+          label="LAN Sync"
+          note={`Same Wi-Fi network as this computer${isMac ? '' : '; allow firewall prompt on first launch'}`}
         >
           <Switch
             className="scale-y-90"
@@ -209,7 +208,7 @@ export function MobileSection() {
           <div className="space-y-3 pl-4 border-l-2 border-gray-400/70">
             <LinkState state={status.lan.state} error={status.lan.error} />
             {status.lan.state === 'on' && !lanUrl && (
-              <div className="text-xs text-red-700">没有找到局域网地址，电脑是否连着网络？</div>
+              <div className="text-xs text-red-700">No LAN address found — is Wi-Fi connected?</div>
             )}
             {lanUrl && (
               <ViewerLink
@@ -225,7 +224,7 @@ export function MobileSection() {
                   size="sm"
                   onClick={() => setAddressIndex((addressIndex + 1) % lanUrls.length)}
                 >
-                  扫不开？换一个地址（{(addressIndex % lanUrls.length) + 1}/{lanUrls.length}）
+                  Switch IP ({(addressIndex % lanUrls.length) + 1}/{lanUrls.length})
                 </Button>
               )}
               <Button
@@ -233,18 +232,18 @@ export function MobileSection() {
                 size="sm"
                 onClick={() => {
                   updateSetting('mobileLanKey', newLanKey())
-                  toast('已更换二维码，之前扫过的手机需要重新扫码')
+                  toast('QR code rotated — previously connected phones must rescan')
                 }}
               >
-                更换二维码
+                Rotate QR Code
               </Button>
             </div>
           </div>
         )}
 
         <Field
-          label="公网中转"
-          note="通过自己的服务器中转，手机用流量也能看；服务器部署见项目 relay/README.md"
+          label="Public Relay"
+          note="Sync over mobile data via your own relay server (see relay/README.md)"
         >
           <Switch
             className="scale-y-90"
@@ -254,15 +253,15 @@ export function MobileSection() {
         </Field>
         {mobileRelayEnabled && (
           <div className="space-y-3 pl-4 border-l-2 border-gray-400/70">
-            <Field label="服务器地址" note="例如 http://1.2.3.4:8787">
+            <Field label="Relay URL" note="e.g. http://1.2.3.4:8787">
               <Input
                 className="w-60 shrink-0 bg-white"
                 value={mobileRelayURL}
                 onChange={(e) => updateSetting('mobileRelayURL', e.target.value)}
-                placeholder="http://服务器IP:8787"
+                placeholder="http://server-ip:8787"
               />
             </Field>
-            <Field label="密钥" note="与服务器上的 RELAY_KEY 相同">
+            <Field label="Relay Key" note="Must match RELAY_KEY on your server">
               <SecretInput
                 value={mobileRelayKey}
                 onChange={(value) => updateSetting('mobileRelayKey', value)}

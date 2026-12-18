@@ -1,10 +1,14 @@
 import { ipcMain } from 'electron'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { timingSafeEqual } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import WebSocket from 'ws'
 import { createRelay, deriveViewerToken, MAX_PAYLOAD, type Relay } from '../../relay/relay.mjs'
 import viewerHtml from '../../relay/public/index.html?raw'
 import viewerJs from '../../relay/public/app.js?raw'
 import viewerCss from '../../relay/public/style.css?raw'
+import manifestJson from '../../relay/public/manifest.webmanifest?raw'
+import iconSvg from '../../relay/public/icon.svg?raw'
 import markedJs from '../../relay/public/vendor/marked.umd.js?raw'
 import highlightJs from '../../relay/public/vendor/highlight.min.js?raw'
 import { settings, onSettingsChanged } from './settings'
@@ -12,6 +16,7 @@ import { state } from './state'
 import type { AppMode } from '../shared/api-profile'
 import type {
   MobileCommand,
+  MobileCommandPayload,
   MobileCommandResult,
   MobileState,
   MobileSyncStatus
@@ -45,6 +50,8 @@ const VIEWER_FILES = {
   '/': { body: viewerHtml, type: 'text/html; charset=utf-8' },
   '/app.js': { body: viewerJs, type: 'text/javascript; charset=utf-8' },
   '/style.css': { body: viewerCss, type: 'text/css; charset=utf-8' },
+  '/manifest.webmanifest': { body: manifestJson, type: 'application/manifest+json; charset=utf-8' },
+  '/icon.svg': { body: iconSvg, type: 'image/svg+xml; charset=utf-8' },
   '/vendor/marked.umd.js': { body: markedJs, type: 'text/javascript; charset=utf-8' },
   '/vendor/highlight.min.js': { body: highlightJs, type: 'text/javascript; charset=utf-8' }
 }
@@ -85,12 +92,32 @@ const COMMANDS = new Set<string>([
   'conversationMode',
   'hint',
   'startListening',
-  'stopListening'
+  'stopListening',
+  'askQuestion',
+  'setDraftQuestion',
+  'setHintMode',
+  'clearConversation',
+  'toggleTranscript',
+  'toggleTeleprompter',
+  'setAutoScroll'
 ])
 
-type CommandHandler = (action: MobileCommand) => MobileCommandResult | Promise<MobileCommandResult>
+type CommandHandler = (
+  action: MobileCommand,
+  payload?: MobileCommandPayload
+) => MobileCommandResult | Promise<MobileCommandResult>
 
 let commandHandler: CommandHandler | null = null
+
+type ClipboardIngestHandler = (
+  text: string,
+  autoTrigger?: boolean
+) => { ok: boolean; submitted?: boolean; ignored?: boolean; message?: string }
+let clipboardIngestHandler: ClipboardIngestHandler | null = null
+
+export function onClipboardIngest(handler: ClipboardIngestHandler): void {
+  clipboardIngestHandler = handler
+}
 
 /**
  * What runs a phone's command: the actions live in shortcuts.ts, which imports
@@ -101,15 +128,18 @@ export function onMobileCommand(handler: CommandHandler): void {
 }
 
 /** Run one command for a phone, never throwing: every command gets an answer */
-async function runCommand(action: unknown): Promise<MobileCommandResult> {
+async function runCommand(
+  action: unknown,
+  payload?: MobileCommandPayload
+): Promise<MobileCommandResult> {
   if (typeof action !== 'string' || !COMMANDS.has(action)) {
-    return { ok: false, message: '不认识的操作' }
+    return { ok: false, message: 'Unknown command' }
   }
-  if (!commandHandler) return { ok: false, message: '电脑端还没准备好，请稍后再试' }
+  if (!commandHandler) return { ok: false, message: 'Desktop app is not ready yet; please try again' }
   try {
-    return await commandHandler(action as MobileCommand)
+    return await commandHandler(action as MobileCommand, payload)
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : '操作失败' }
+    return { ok: false, message: error instanceof Error ? error.message : 'Operation failed' }
   }
 }
 
@@ -133,7 +163,7 @@ function tailForPhone(text: string): string {
   const cut =
     text.indexOf('\n', text.length - MOBILE_TEXT_LIMIT) + 1 || text.length - MOBILE_TEXT_LIMIT
   const fences = text.slice(0, cut).match(/^\s*(```|~~~)/gm)?.length ?? 0
-  return `*（前文过长，手机上只显示最后一部分）*\n\n${fences % 2 ? '```\n' : ''}${text.slice(cut)}`
+  return `* (Earlier content is too long; only showing the latest part on mobile) *\n\n${fences % 2 ? '```\n' : ''}${text.slice(cut)}`
 }
 
 function buildState(): MobileState {
@@ -236,12 +266,89 @@ function getStatus(): MobileSyncStatus {
 
 let lan: { key: string; relay: Relay } | null = null
 
+function isLoopbackAddress(remoteAddress: string | undefined): boolean {
+  if (!remoteAddress) return false
+  return (
+    remoteAddress === '127.0.0.1' ||
+    remoteAddress === '::1' ||
+    remoteAddress === '::ffff:127.0.0.1'
+  )
+}
+
+function sameToken(a: string, b: string): boolean {
+  const x = Buffer.from(a)
+  const y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
+}
+
+function handleLocalApiRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  securityHeaders: Record<string, string>,
+  viewerToken: string
+): boolean {
+  if (url.pathname !== '/api/question-clipboard' || req.method !== 'POST') return false
+  const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1] || ''
+  const queryToken = url.searchParams.get('t') || ''
+  const authorized =
+    isLoopbackAddress(req.socket.remoteAddress) ||
+    (bearer && sameToken(bearer, viewerToken)) ||
+    (queryToken && sameToken(queryToken, viewerToken))
+  if (!authorized) {
+    res.writeHead(401, { ...securityHeaders, 'Content-Type': 'application/json' }).end(
+      JSON.stringify({ ok: false, message: 'Unauthorized' })
+    )
+    return true
+  }
+
+  let body = ''
+  let bytes = 0
+  let aborted = false
+  req.on('data', (chunk: Buffer) => {
+    bytes += chunk.length
+    if (bytes > 32 * 1024) {
+      aborted = true
+      res.writeHead(413, { ...securityHeaders, 'Content-Type': 'application/json' }).end(
+        JSON.stringify({ ok: false, message: 'Payload too large' })
+      )
+      req.destroy()
+      return
+    }
+    body += chunk.toString('utf8')
+  })
+  req.on('end', () => {
+    if (aborted) return
+    let parsed: { text?: unknown; autoTrigger?: unknown }
+    try {
+      parsed = JSON.parse(body || '{}')
+    } catch {
+      res.writeHead(400, { ...securityHeaders, 'Content-Type': 'application/json' }).end(
+        JSON.stringify({ ok: false, message: 'Invalid JSON' })
+      )
+      return
+    }
+    const text = typeof parsed.text === 'string' ? parsed.text : ''
+    const autoTrigger = parsed.autoTrigger !== false
+    const result = clipboardIngestHandler
+      ? clipboardIngestHandler(text, autoTrigger)
+      : { ok: false, message: 'Desktop app is not ready yet' }
+    res.writeHead(result.ok ? 200 : 400, { ...securityHeaders, 'Content-Type': 'application/json' }).end(
+      JSON.stringify(result)
+    )
+  })
+  return true
+}
+
 function startLan(key: string) {
+  const viewerToken = deriveViewerToken(key)
   const relay = createRelay({
     files: VIEWER_FILES,
-    viewerToken: deriveViewerToken(key),
+    viewerToken,
     // 局域网 has no host socket: the app is the host, so it runs the command here
-    onCommand: (action) => runCommand(action),
+    onCommand: (action, payload) => runCommand(action, payload as MobileCommandPayload | undefined),
+    onHttpRequest: (req, res, url, securityHeaders) =>
+      handleLocalApiRequest(req, res, url, securityHeaders, viewerToken),
     onViewers: (count) => {
       status.lan.viewers = count
       noteViewers()
@@ -261,8 +368,8 @@ function startLan(key: string) {
       viewers: 0,
       error:
         error.code === 'EADDRINUSE'
-          ? `端口 ${LAN_PORT} 被其他程序占用`
-          : `启动失败：${error.message}`
+          ? `Port ${LAN_PORT} is already in use by another program`
+          : `Failed to start: ${error.message}`
     }
     noteViewers()
   })
@@ -289,16 +396,18 @@ interface RelayClient {
 
 let remote: RelayClient | null = null
 
-const TOO_LARGE = '内容超过中转服务的单条上限，暂停同步，下一次截图后恢复'
+const TOO_LARGE = 'Content exceeds the relay single-message limit; sync paused until next screenshot'
 
 /** What went wrong connecting, in the user's terms */
 function describeRelayError(error: Error & { code?: string }): string {
   const status = /Unexpected server response: (\d+)/.exec(error.message)?.[1]
-  if (status) return `服务器拒绝连接（HTTP ${status}），地址是否指向中转服务？`
-  if (error.code === 'ECONNREFUSED') return '连不上服务器：端口没开放，或中转服务没在运行'
-  if (error.code === 'ENOTFOUND') return '找不到服务器，检查地址'
+  if (status)
+    return `Server rejected connection (HTTP ${status}); verify the URL points to a relay service`
+  if (error.code === 'ECONNREFUSED')
+    return 'Unable to connect to server: port is closed or relay service is not running'
+  if (error.code === 'ENOTFOUND') return 'Server not found; check the URL'
   if (error.code === 'ETIMEDOUT' || /timed out/i.test(error.message)) {
-    return '连接超时：检查服务器防火墙 / 安全组是否放行端口'
+    return 'Connection timed out; check server firewall / security group port rules'
   }
   return error.message
 }
@@ -364,7 +473,10 @@ function connectRelay(id: string, base: URL, key: string): RelayClient {
         } else if (message?.type === 'command' && typeof message.rid === 'number') {
           // A phone asked for something; the relay waits for this answer to
           // hand back, and the phone's button stays held until it comes
-          void runCommand(message.action).then((result) => {
+          void runCommand(
+            message.action,
+            message.payload as MobileCommandPayload | undefined
+          ).then((result) => {
             if (socket?.readyState !== WebSocket.OPEN) return
             socket.send(
               JSON.stringify({
@@ -383,7 +495,7 @@ function connectRelay(id: string, base: URL, key: string): RelayClient {
     ws.on('error', (error) => {
       // 401: the key is wrong, and trying again will not make it right
       if (/Unexpected server response: 401/.test(error.message)) {
-        refused = '密钥与服务器上的 RELAY_KEY 不一致'
+        refused = 'Key does not match RELAY_KEY on the server'
       } else {
         set({ error: describeRelayError(error) })
       }
@@ -396,7 +508,10 @@ function connectRelay(id: string, base: URL, key: string): RelayClient {
       if (refused || code === 4000) {
         // 4000: another app took over with the same key; reconnecting would
         // only take it back and start a tug of war
-        set({ state: 'error', error: refused || '同一密钥已在另一台电脑上连接，本机已停止同步' })
+        set({
+          state: 'error',
+          error: refused || 'The same key connected from another computer; sync stopped here'
+        })
         return
       }
       // 1009: a server with a lower limit than ours; the next state may fit
@@ -424,18 +539,18 @@ function connectRelay(id: string, base: URL, key: string): RelayClient {
 /** The relay to connect to, or why the settings do not make one */
 function relayTarget(): { base: URL; key: string } | { error: string } {
   const input = settings.mobileRelayURL.trim()
-  if (!input) return { error: '请填写服务器地址' }
+  if (!input) return { error: 'Enter the server URL' }
   let base: URL
   try {
     base = new URL(/^https?:\/\//i.test(input) ? input : `http://${input}`)
   } catch {
-    return { error: '服务器地址格式不对，例如 http://1.2.3.4:8787' }
+    return { error: 'Invalid server URL format, e.g. http://1.2.3.4:8787' }
   }
   if (!base.pathname.endsWith('/')) base.pathname += '/'
   base.search = ''
   base.hash = ''
   const key = settings.mobileRelayKey.trim()
-  if (key.length < 16) return { error: '密钥至少 16 位，与服务器的 RELAY_KEY 相同' }
+  if (key.length < 16) return { error: 'Key must be at least 16 characters, matching server RELAY_KEY' }
   return { base, key }
 }
 
@@ -474,7 +589,16 @@ function reconcile() {
 }
 
 let reconcileTimer: NodeJS.Timeout | null = null
-onSettingsChanged(() => {
+onSettingsChanged((previous) => {
+  if (
+    previous.conversationHintMode !== settings.conversationHintMode ||
+    previous.conversationTranscriptHidden !== settings.conversationTranscriptHidden ||
+    previous.teleprompterMode !== settings.teleprompterMode ||
+    previous.autoScrollSpeed !== settings.autoScrollSpeed ||
+    previous.theme !== settings.theme
+  ) {
+    markMobileDirty()
+  }
   if (reconcileTimer) clearTimeout(reconcileTimer)
   reconcileTimer = setTimeout(reconcile, RECONCILE_DELAY)
 })

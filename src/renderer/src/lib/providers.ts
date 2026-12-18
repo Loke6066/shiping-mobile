@@ -9,7 +9,7 @@
  * user switches platforms.
  */
 
-export type ProviderId = 'deepseek' | 'openrouter' | 'siliconflow' | 'openai'
+export type ProviderId = 'deepseek' | 'openrouter' | 'siliconflow' | 'groq' | 'openai'
 
 export interface Provider {
   id: ProviderId
@@ -49,7 +49,7 @@ export const PROVIDERS: Provider[] = [
   },
   {
     id: 'siliconflow',
-    name: '硅基流动',
+    name: 'SiliconFlow',
     baseURL: 'https://api.siliconflow.cn/v1',
     hosts: ['siliconflow.cn', 'siliconflow.com'],
     naming: 'prefixed',
@@ -58,13 +58,21 @@ export const PROVIDERS: Provider[] = [
     visionCatalog: 'siliconflow'
   },
   {
+    id: 'groq',
+    name: 'Groq',
+    baseURL: 'https://api.groq.com/openai/v1',
+    hosts: ['api.groq.com'],
+    naming: 'prefixed',
+    defaultModel: 'qwen/qwen3.8-27b'
+  },
+  {
     // An empty API Base URL means the OpenAI SDK default, i.e. OpenAI itself
     id: 'openai',
     name: 'OpenAI',
     baseURL: 'https://api.openai.com/v1',
     hosts: ['api.openai.com'],
     naming: 'bare',
-    defaultModel: 'gpt-6-luna'
+    defaultModel: 'gpt-6.2-sol'
   }
 ]
 
@@ -81,10 +89,30 @@ const MODEL_FAMILIES: Partial<Record<ProviderId, string[]>>[] = [
   { siliconflow: ['Qwen/Qwen3-VL-32B-Instruct'], openrouter: ['qwen/qwen3-vl-32b-instruct'] },
   { siliconflow: ['Qwen/Qwen3-VL-8B-Thinking'], openrouter: ['qwen/qwen3-vl-8b-thinking'] },
   { siliconflow: ['zai-org/GLM-4.5V'], openrouter: ['z-ai/glm-4.5v'] },
-  // GPT-6 tiers from fast to flagship: Luna < Sol < Astra
-  { openai: ['gpt-6-luna'], openrouter: ['openai/gpt-6-luna'] },
+  // Groq active vision + reasoning models
+  { groq: ['qwen/qwen3.8-27b'] },
+  { groq: ['qwen/qwen3.6-27b'] },
+  // OpenAI active ChatGPT-class reasoning & multimodal models (fast to flagship)
+  { openai: ['gpt-6.2-astra'], openrouter: ['openai/gpt-6.2-astra'] },
+  { openai: ['gpt-6.2-sol'], openrouter: ['openai/gpt-6.2-sol'] },
+  { openai: ['gpt-6-astra'], openrouter: ['openai/gpt-6-astra'] },
   { openai: ['gpt-6-sol'], openrouter: ['openai/gpt-6-sol'] },
-  { openai: ['gpt-6-astra'], openrouter: ['openai/gpt-6-astra'] }
+  { openai: ['gpt-6-luna'], openrouter: ['openai/gpt-6-luna'] },
+  { openai: ['gpt-5.5'], openrouter: ['openai/gpt-5.5'] },
+  { openai: ['gpt-5.4'], openrouter: ['openai/gpt-5.4'] },
+  { openai: ['o3'], openrouter: ['openai/o3'] },
+  { openai: ['gpt-4.1'], openrouter: ['openai/gpt-4.1'] },
+  { openai: ['gpt-4o'], openrouter: ['openai/gpt-4o'] }
+]
+
+/**
+ * Text-only reasoning models (ideal for Live Mode / Question Clipboard answers,
+ * not Screenshot Mode). Kept separate from `MODEL_FAMILIES` so `knownVision()`
+ * returns `false` while still recommending them in the model picker.
+ */
+const TEXT_ONLY_MODEL_FAMILIES: Partial<Record<ProviderId, string[]>>[] = [
+  { groq: ['openai/gpt-oss-120b'] },
+  { groq: ['openai/gpt-oss-20b'] }
 ]
 
 /**
@@ -92,6 +120,8 @@ const MODEL_FAMILIES: Partial<Record<ProviderId, string[]>>[] = [
  * back then keeps translating when the user switches platforms.
  */
 const RETIRED_MODEL_FAMILIES: Partial<Record<ProviderId, string[]>>[] = [
+  { groq: ['meta-llama/llama-4-scout-17b-16e-instruct'] },
+  { groq: ['meta-llama/llama-4-maverick-17b-128e-instruct'] },
   { openai: ['gpt-5.6-luna'], openrouter: ['openai/gpt-5.6-luna'] },
   { openai: ['gpt-5.6-terra'], openrouter: ['openai/gpt-5.6-terra'] },
   { openai: ['gpt-5.6-sol'], openrouter: ['openai/gpt-5.6-sol'] }
@@ -117,24 +147,39 @@ export function findProvider(baseURL: string): Provider | undefined {
 
 /** Recommended models for a platform, in its own spelling */
 export function getProviderModels(provider: Provider): string[] {
-  return MODEL_FAMILIES.flatMap((f) => f[provider.id]?.slice(0, 1) ?? [])
+  return [...MODEL_FAMILIES, ...TEXT_ONLY_MODEL_FAMILIES].flatMap(
+    (f) => f[provider.id]?.slice(0, 1) ?? []
+  )
 }
 
 /** Loose match, only for recognising a model; platforms themselves compare IDs exactly */
 const sameIdLoosely = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 function findFamily(model: string) {
-  return [...MODEL_FAMILIES, ...RETIRED_MODEL_FAMILIES].find((f) =>
+  return [...MODEL_FAMILIES, ...TEXT_ONLY_MODEL_FAMILIES, ...RETIRED_MODEL_FAMILIES].find((f) =>
     Object.values(f).some((ids) => ids.some((id) => sameIdLoosely(id, model)))
   )
 }
 
 /**
- * Whether `model` takes images, as far as the preset table knows: every preset
- * does, anything else is unknown until the platform's model list says.
+ * Whether `model` takes images, as far as the preset table knows: `MODEL_FAMILIES`
+ * and `RETIRED_MODEL_FAMILIES` support images (`true`), `TEXT_ONLY_MODEL_FAMILIES`
+ * do not (`false`), and anything else is `undefined` until `/models` reports.
  */
-export function knownVision(model: string): true | undefined {
-  return model && findFamily(model) ? true : undefined
+export function knownVision(model: string): boolean | undefined {
+  if (!model) return undefined
+  if (
+    TEXT_ONLY_MODEL_FAMILIES.some((f) =>
+      Object.values(f).some((ids) => ids.some((id) => sameIdLoosely(id, model)))
+    )
+  ) {
+    return false
+  }
+  return [...MODEL_FAMILIES, ...RETIRED_MODEL_FAMILIES].some((f) =>
+    Object.values(f).some((ids) => ids.some((id) => sameIdLoosely(id, model)))
+  )
+    ? true
+    : undefined
 }
 
 /** Whether `model` is exactly one of the platform's known IDs (aliases included) */
@@ -256,21 +301,21 @@ function diagnose(
   requireVision: boolean
 ): ModelDiagnosis | null {
   const provider = findProvider(baseURL)
-  const platformName = provider?.name ?? '当前平台'
+  const platformName = provider?.name ?? 'current provider'
 
   if (!model) {
     return provider
       ? {
-          message: '还没有选择模型',
-          fix: { label: `使用 ${provider.defaultModel}`, model: provider.defaultModel }
+          message: 'No model selected yet',
+          fix: { label: `Use ${provider.defaultModel}`, model: provider.defaultModel }
         }
-      : { message: '还没有选择模型，请选择或输入该平台支持的模型名称' }
+      : { message: 'No model selected; please pick or enter a supported model ID' }
   }
 
   const listed = platformModels?.find((m) => m.id === model)
   if (listed) {
     return listed.vision === false && requireVision
-      ? { message: '截图模式正在使用这个配置，但该模型不支持图片输入，无法识别截图' }
+      ? { message: 'Used by Screenshot Mode, but this model does not support images' }
       : null
   }
 
@@ -281,12 +326,12 @@ function diagnose(
       const translated = translateModel(model, provider)
       return translated
         ? {
-            message: `这是${originNames}的写法，${platformName}上应为${translated}`,
-            fix: { label: '替换', model: translated }
+            message: `That ID uses ${originNames} naming; on ${platformName} it is ${translated}`,
+            fix: { label: 'Replace', model: translated }
           }
         : {
-            message: `这是${originNames}的写法，${platformName}推荐列表里没有对应的模型`,
-            fix: { label: `改用 ${provider.defaultModel}`, model: provider.defaultModel }
+            message: `That ID uses ${originNames} naming and is not in ${platformName}'s recommended list`,
+            fix: { label: `Use ${provider.defaultModel}`, model: provider.defaultModel }
           }
     }
   }
@@ -294,23 +339,23 @@ function diagnose(
   if (platformModels) {
     const guess = guessPlatformModel(model, platformModels)
     if (!guess) {
-      return { message: `${platformName}的模型列表里没有「${model}」，请确认名称是否正确` }
+      return { message: `"${model}" was not found in ${platformName}'s model list` }
     }
-    const notFound = `${platformName}的模型列表里没有「${model}」，可能应写作${guess.id}`
+    const notFound = `"${model}" was not found in ${platformName}'s list; did you mean ${guess.id}?`
     // Offering a replacement that can't read screenshots would only trade one warning for another
     return guess.vision === false && requireVision
-      ? { message: `${notFound}，但它不支持图片输入，无法识别截图` }
-      : { message: notFound, fix: { label: '替换', model: guess.id } }
+      ? { message: `${notFound} (Note: it does not support images)` }
+      : { message: notFound, fix: { label: 'Replace', model: guess.id } }
   }
 
   if (provider?.naming === 'prefixed' && !model.includes('/')) {
-    return { message: `${platformName}的模型名需要带厂商前缀，形如${provider.defaultModel}` }
+    return { message: `${platformName} model IDs require a vendor prefix like ${provider.defaultModel}` }
   }
   if (provider?.naming === 'bare' && model.includes('/')) {
     const bare = model.split('/').pop()!
     return {
-      message: `${platformName}官方接口的模型名不带厂商前缀`,
-      fix: { label: `改为 ${bare}`, model: bare }
+      message: `${platformName} official API uses bare model IDs without a vendor prefix`,
+      fix: { label: `Use ${bare}`, model: bare }
     }
   }
   return null

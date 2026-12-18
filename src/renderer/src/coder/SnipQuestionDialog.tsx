@@ -55,16 +55,16 @@ export function SnipQuestionDialog() {
         // A stray click outside must not throw the screenshot away
         onInteractOutside={(e) => e.preventDefault()}
       >
-        <DialogTitle>{pending?.append ? '追加截图并提问' : '针对截图提问'}</DialogTitle>
+        <DialogTitle>{pending?.append ? 'Append Screenshot & Ask' : 'Ask About Screenshot'}</DialogTitle>
         {pending && (
           <img
             src={`data:image/png;base64,${pending.image}`}
-            alt="框选的截图"
+            alt="Selected screenshot"
             className="mx-auto max-h-[35vh] w-auto max-w-full rounded-md border border-app-border object-contain"
           />
         )}
         <Textarea
-          placeholder="想问什么？Enter 发送，Shift+Enter 换行；不填直接发送"
+          placeholder="What would you like to ask? Enter to send, Shift+Enter for new line, or leave blank to send directly"
           value={question}
           className="min-h-20"
           onChange={(e) => setQuestion(e.target.value)}
@@ -77,9 +77,9 @@ export function SnipQuestionDialog() {
         />
         <DialogFooter>
           <Button variant="outline" onClick={() => cancel(false)}>
-            取消
+            Cancel
           </Button>
-          <Button onClick={send}>{question.trim() ? '发送' : '直接发送'}</Button>
+          <Button onClick={send}>{question.trim() ? 'Send' : 'Send Directly'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

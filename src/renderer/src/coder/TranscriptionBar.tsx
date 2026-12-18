@@ -21,7 +21,7 @@ export function TranscriptionBar() {
           ref={scrollRef}
           className="transcription-scroll text-sm text-app-panel-fg max-h-[4.2em] overflow-y-auto leading-[1.4em] flex-1 whitespace-pre-wrap break-words"
         >
-          {transcriptionText || (isTranscribing ? '等待语音输入...' : '')}
+          {transcriptionText || (isTranscribing ? 'Listening for speech...' : '')}
         </div>
       </div>
     </div>

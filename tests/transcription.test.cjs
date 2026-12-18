@@ -180,7 +180,10 @@ test('ASR failure notifies existing hooks once and closes every source', async (
     )
   )
   assert.equal(errors.length, 1)
-  assert.equal(errors[0], '百炼平台 API Key 无效，请到「设置 → 语音」重新填写（InvalidApiKey）')
+  assert.equal(
+    errors[0],
+    'Invalid DashScope API Key; please re-enter it in Settings -> Voice (InvalidApiKey)'
+  )
   assert.equal(ends.length, 1)
   assert(h.sockets.every((s) => s.readyState === 3))
   assert.equal(h.api.isTranscriptionRunning('conversation'), false)
@@ -206,10 +209,10 @@ test('failures are worded for the user, naming the source only for its own failu
     return errors
   }
   assert.deepEqual(await run(undefined, 0, fails('InvalidApiKey', 'Invalid API-key provided.')), [
-    '百炼平台 API Key 无效，请到「设置 → 语音」重新填写（InvalidApiKey）'
+    'Invalid DashScope API Key; please re-enter it in Settings -> Voice (InvalidApiKey)'
   ])
   assert.deepEqual(await run(undefined, 0, new Error('Unexpected server response: 401')), [
-    '百炼平台 API Key 无效，请到「设置 → 语音」重新填写（HTTP 401）'
+    'Invalid DashScope API Key; please re-enter it in Settings -> Voice (HTTP 401)'
   ])
   assert.deepEqual(
     await run(
@@ -217,16 +220,16 @@ test('failures are worded for the user, naming the source only for its own failu
       0,
       Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' })
     ),
-    ['连不上百炼平台，请检查网络（ENOTFOUND）']
+    ['Unable to connect to DashScope; please check your network (ENOTFOUND)']
   )
   assert.deepEqual(await run(['system', 'microphone'], 1, fails('Arrearage', 'Access denied')), [
-    '百炼平台拒绝了语音识别，请到百炼控制台确认账户没有欠费、能使用 Fun-ASR 实时语音识别（Arrearage）'
+    'DashScope rejected voice transcription; verify your account balance and Fun-ASR real-time recognition access (Arrearage)'
   ])
   assert.deepEqual(await run(['system', 'microphone'], 1, fails('InvalidParameter', 'bad audio')), [
-    '麦克风的语音识别失败：bad audio（InvalidParameter）'
+    'Microphone Voice transcription failed: bad audio (InvalidParameter)'
   ])
   assert.deepEqual(await run(undefined, 0, fails('InvalidParameter', 'bad audio')), [
-    '语音识别失败：bad audio（InvalidParameter）'
+    'Voice transcription failed: bad audio (InvalidParameter)'
   ])
 })
 
@@ -260,7 +263,7 @@ test('one source rejecting startup closes the other and preserves the ASR error'
       purpose: 'conversation',
       sources: ['system', 'microphone']
     }),
-    /百炼平台 API Key 无效.*InvalidApiKey/
+    /Invalid DashScope API Key.*InvalidApiKey/
   )
   assert(h.sockets.every((s) => s.readyState === 3))
   assert.equal(h.messages.filter((x) => x[0] === 'transcription-stopped').length, 1)
@@ -288,4 +291,88 @@ test('the preload drops the prefix Electron puts on a rejected start', async (t)
   await assert.rejects(global.window.api.startTranscription('key'), {
     message: '百炼平台 API Key 无效（HTTP 401）'
   })
+})
+
+test('Groq gsk_ keys transcribe buffered PCM speech via Groq Whisper on stop', async (t) => {
+  const calls = []
+  const prevFetch = global.fetch
+  global.fetch = async (url, init) => {
+    calls.push({ url, init })
+    return new Response(JSON.stringify({ text: 'Hello from Groq Whisper' }), { status: 200 })
+  }
+  t.after(() => {
+    global.fetch = prevFetch
+  })
+
+  const h = harness()
+  const sentences = []
+  h.api.onConversationSentence((text, final, source) => sentences.push({ text, final, source }))
+
+  await h.handlers.get('start-transcription')(null, 'gsk_test_key', {
+    purpose: 'conversation',
+    sources: ['system'],
+    prompt: 'FBZP, F110, OData'
+  })
+  assert.equal(h.sockets.length, 0)
+  assert.equal(h.api.isTranscriptionRunning('conversation'), true)
+
+  // Send 0.5s (8000 samples = 16000 bytes) of loud 16kHz PCM audio
+  const pcm = Buffer.alloc(16000)
+  for (let i = 0; i < 8000; i++) pcm.writeInt16LE(5000, i * 2)
+  h.handlers.get('transcription-audio-chunk')(
+    null,
+    pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength),
+    'system'
+  )
+
+  await h.handlers.get('stop-transcription')()
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, 'https://api.groq.com/openai/v1/audio/transcriptions')
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer gsk_test_key')
+  assert.equal(calls[0].init.body.get('language'), 'en')
+  assert.equal(calls[0].init.body.get('prompt'), 'FBZP, F110, OData')
+  assert.deepEqual(sentences, [{ text: 'Hello from Groq Whisper', final: true, source: 'system' }])
+  assert.equal(h.api.isTranscriptionRunning('conversation'), false)
+})
+
+test('Groq Whisper filters Thank you, Chinese, and high no_speech_prob hallucinations', async (t) => {
+  const replies = [
+    { text: 'Thank you.' },
+    { text: '谢谢观看' },
+    {
+      text: 'Some noisy phantom',
+      segments: [{ text: 'Some noisy phantom', no_speech_prob: 0.9, avg_logprob: -1.4 }]
+    },
+    {
+      text: 'How does F110 work?',
+      segments: [{ text: 'How does F110 work?', no_speech_prob: 0.05, avg_logprob: -0.2 }]
+    }
+  ]
+  let idx = 0
+  const prevFetch = global.fetch
+  global.fetch = async () => new Response(JSON.stringify(replies[idx++]), { status: 200 })
+  t.after(() => {
+    global.fetch = prevFetch
+  })
+
+  const h = harness()
+  const sentences = []
+  h.api.onConversationSentence((text, final, source) => sentences.push({ text, final, source }))
+
+  for (let i = 0; i < replies.length; i++) {
+    await h.handlers.get('start-transcription')(null, 'gsk_test_key', {
+      purpose: 'conversation',
+      sources: ['system']
+    })
+    const pcm = Buffer.alloc(16000)
+    for (let j = 0; j < 8000; j++) pcm.writeInt16LE(5000, j * 2)
+    h.handlers.get('transcription-audio-chunk')(
+      null,
+      pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength),
+      'system'
+    )
+    await h.handlers.get('stop-transcription')()
+  }
+
+  assert.deepEqual(sentences, [{ text: 'How does F110 work?', final: true, source: 'system' }])
 })

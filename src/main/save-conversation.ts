@@ -23,19 +23,19 @@ function fileName(startedAt: number): string {
   const d = new Date(startedAt)
   const date = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
   const time = `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
-  return `对话记录_${date}_${time}.md`
+  return `conversation_${date}_${time}.md`
 }
 
 function title(startedAt: number): string {
   const d = new Date(startedAt)
   const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-  return `# 对话记录 ${date} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return `# Conversation Log ${date} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 function hintLabel(card: HintCard): string {
-  if (card.status === 'stopped') return '**提示**（已停止）'
-  if (card.status === 'streaming') return '**提示**（未写完）'
-  return '**提示**'
+  if (card.status === 'stopped') return '**Hint** (Stopped)'
+  if (card.status === 'streaming') return '**Hint** (Incomplete)'
+  return '**Hint**'
 }
 
 /**
@@ -64,7 +64,10 @@ export function formatConversation({
   const closeRound = (card?: HintCard) => {
     const parts: string[] = []
     if (heard.length > 0) {
-      parts.push(hasSelf ? '**对话**' : '**对方**', heard.map((text) => `> ${text}`).join('\n>\n'))
+      parts.push(
+        hasSelf ? '**Conversation**' : '**Other Party**',
+        heard.map((text) => `> ${text}`).join('\n>\n')
+      )
     }
     if (card) parts.push(hintLabel(card), card.text.trim())
     rounds.push(parts.join('\n\n'))
@@ -76,7 +79,7 @@ export function formatConversation({
     while (next < shown.length && shown[next].toId < utterance.id) closeRound(shown[next++])
     // A sentence is one line from the recogniser; a stray line break would end the quote
     const label = hasSelf
-      ? `${utterance.source === 'microphone' ? '我（实际回答）' : '对方'}：`
+      ? `${utterance.source === 'microphone' ? 'Me (Actual Answer)' : 'Other Party'}: `
       : ''
     heard.push(label + utterance.text.trim().replace(/\s*\n\s*/g, ' '))
   }

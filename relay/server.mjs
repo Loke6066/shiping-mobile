@@ -29,6 +29,11 @@ const files = {
   '/': { body: read('index.html'), type: 'text/html; charset=utf-8' },
   '/app.js': { body: read('app.js'), type: 'text/javascript; charset=utf-8' },
   '/style.css': { body: read('style.css'), type: 'text/css; charset=utf-8' },
+  '/manifest.webmanifest': {
+    body: read('manifest.webmanifest'),
+    type: 'application/manifest+json; charset=utf-8'
+  },
+  '/icon.svg': { body: read('icon.svg'), type: 'image/svg+xml; charset=utf-8' },
   '/vendor/marked.umd.js': {
     body: read('vendor/marked.umd.js'),
     type: 'text/javascript; charset=utf-8'

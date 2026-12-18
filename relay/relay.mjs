@@ -70,7 +70,14 @@ export const COMMANDS = new Set([
   'conversationMode',
   'hint',
   'startListening',
-  'stopListening'
+  'stopListening',
+  'askQuestion',
+  'setDraftQuestion',
+  'setHintMode',
+  'clearConversation',
+  'toggleTranscript',
+  'toggleTeleprompter',
+  'setAutoScroll'
 ])
 
 /** How long a phone waits for the app to answer a command before it is told it did not */
@@ -78,7 +85,18 @@ const COMMAND_TIMEOUT = 10_000
 /** Two heavy commands from one phone this close together are a mistap or a stuck finger */
 const COMMAND_MIN_GAP = 200
 /** Cheap, idempotent UI navigation actions that should not be blocked by (or trigger) the cooldown */
-const UNTHROTTLED_COMMANDS = new Set(['pageUp', 'pageDown', 'screenshotMode', 'conversationMode'])
+const UNTHROTTLED_COMMANDS = new Set([
+  'pageUp',
+  'pageDown',
+  'screenshotMode',
+  'conversationMode',
+  'setDraftQuestion',
+  'setHintMode',
+  'toggleTranscript',
+  'toggleTeleprompter',
+  'setAutoScroll'
+])
+const MAX_COMMAND_PAYLOAD_BYTES = 32 * 1024
 
 /**
  * A request's path and query, or null when `URL` cannot parse the target: `//[`
@@ -108,13 +126,25 @@ function same(a, b) {
  * markdown cannot add a <video> of its own, its raw HTML is shown as text.
  */
 const CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src data:; connect-src 'self' ws: wss:; manifest-src 'self'; base-uri 'none'; form-action 'none'"
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': CSP,
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Cache-Control': 'no-cache'
+}
+
+function sanitizePayload(raw) {
+  if (raw === undefined || raw === null) return undefined
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null
+  try {
+    if (Buffer.byteLength(JSON.stringify(raw)) > MAX_COMMAND_PAYLOAD_BYTES) return null
+  } catch {
+    return null
+  }
+  return raw
 }
 
 /**
@@ -134,6 +164,7 @@ export function createRelay({
   maxViewers = 10,
   onViewers = () => {},
   onCommand = null,
+  onHttpRequest = null,
   log = () => {}
 }) {
   // Compressed and fingerprinted once: the files only change with a redeploy,
@@ -153,6 +184,9 @@ export function createRelay({
     const url = parseTarget(req)
     if (!url) {
       res.writeHead(400, { 'Content-Type': 'text/plain' }).end('Bad request')
+      return
+    }
+    if (onHttpRequest && onHttpRequest(req, res, url, SECURITY_HEADERS)) {
       return
     }
     if (url.pathname === '/healthz') {
@@ -246,41 +280,57 @@ export function createRelay({
     const id = Number(message.id)
     if (!Number.isFinite(id)) return
     if (!COMMANDS.has(message.action)) {
-      commandResult(viewer, id, false, '不认识的操作')
+      commandResult(viewer, id, false, 'Unknown command')
       return
     }
     if (!UNTHROTTLED_COMMANDS.has(message.action)) {
       if (Date.now() - (viewer.lastCommandAt || 0) < COMMAND_MIN_GAP) {
-        commandResult(viewer, id, false, '操作太快，请稍后再试')
+        commandResult(viewer, id, false, 'Too many requests; please try again shortly')
         return
       }
       viewer.lastCommandAt = Date.now()
+    }
+
+    const payload = sanitizePayload(message.payload)
+    if (payload === null) {
+      commandResult(viewer, id, false, 'Invalid command payload')
+      return
     }
 
     if (host) {
       const rid = ++commandSeq
       const timer = setTimeout(() => {
         pendingCommands.delete(rid)
-        commandResult(viewer, id, false, '电脑端没有响应，请确认电脑版和中转服务都已更新')
+        commandResult(
+          viewer,
+          id,
+          false,
+          'Desktop app did not respond; make sure both the desktop app and relay service are up to date'
+        )
       }, COMMAND_TIMEOUT)
       pendingCommands.set(rid, { viewer, id, timer })
-      sendJSON(host, { type: 'command', rid, action: message.action })
+      sendJSON(host, {
+        type: 'command',
+        rid,
+        action: message.action,
+        ...(payload !== undefined ? { payload } : {})
+      })
       return
     }
 
     if (onCommand) {
       let result
       try {
-        result = (await onCommand(message.action)) || {}
+        result = (await onCommand(message.action, payload)) || {}
       } catch (error) {
-        commandResult(viewer, id, false, error?.message || '执行失败')
+        commandResult(viewer, id, false, error?.message || 'Execution failed')
         return
       }
       commandResult(viewer, id, result.ok !== false, result.message)
       return
     }
 
-    commandResult(viewer, id, false, '电脑不在线')
+    commandResult(viewer, id, false, 'Desktop app is offline')
   }
 
   function reject(socket, status, text) {
@@ -324,7 +374,7 @@ export function createRelay({
     if (host) host.close(4000, 'replaced')
     host = ws
     // The replaced app can no longer answer what viewers already asked
-    failPendingCommands('电脑端已重连，请再试一次')
+    failPendingCommands('Desktop app reconnected; please try again')
     log('host connected')
     for (const viewer of viewers) sendJSON(viewer, { type: 'host', online: true })
     sendJSON(ws, { type: 'viewers', count: viewers.size, max: maxViewers })
@@ -352,7 +402,7 @@ export function createRelay({
       if (host !== ws) return
       host = null
       log('host disconnected')
-      failPendingCommands('电脑已断开')
+      failPendingCommands('Desktop app disconnected')
       for (const viewer of viewers) sendJSON(viewer, { type: 'host', online: false })
     })
     ws.on('error', (error) => log(`host socket: ${error.message}`))
@@ -408,7 +458,7 @@ export function createRelay({
 
   function close() {
     clearInterval(pinger)
-    failPendingCommands('中转服务已关闭')
+    failPendingCommands('Relay service closed')
     for (const ws of wss.clients) ws.terminate()
     server.close()
   }

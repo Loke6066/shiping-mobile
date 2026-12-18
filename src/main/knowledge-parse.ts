@@ -15,14 +15,18 @@ const MAX_TEXT_CHARS = 200_000
 
 export async function extractFileText(filePath: string): Promise<string> {
   const ext = extname(filePath).slice(1).toLowerCase()
-  if (ext === 'doc') throw new Error('不支持旧版 .doc，请用 Word 另存为 .docx 后再导入')
+  if (ext === 'doc')
+    throw new Error('Legacy .doc files are not supported; please save as .docx in Word and re-import')
   if (!KNOWLEDGE_EXTENSIONS.includes(ext)) {
-    throw new Error('不支持这种文件，可导入 PDF、Word（.docx）、Markdown 和 TXT')
+    throw new Error(
+      'Unsupported file type; you can import PDF, Word (.docx), Markdown, and TXT files'
+    )
   }
 
   const info = await stat(filePath).catch(() => null)
-  if (!info?.isFile()) throw new Error('找不到这个文件，可能已被移动或删除')
-  if (info.size > MAX_FILE_BYTES) throw new Error('文件超过 30MB，请只导入需要的部分')
+  if (!info?.isFile()) throw new Error('File not found; it may have been moved or deleted')
+  if (info.size > MAX_FILE_BYTES)
+    throw new Error('File exceeds 30MB; please import only the needed sections')
 
   const buffer = await readFile(filePath)
   let text: string
@@ -34,12 +38,14 @@ export async function extractFileText(filePath: string): Promise<string> {
   if (!text) {
     throw new Error(
       ext === 'pdf'
-        ? '没有提取到文字，可能是扫描件或图片，请复制文字后用「新建文本」粘贴'
-        : '没有提取到文字'
+        ? 'No text extracted (the PDF may be scanned/image-only); please copy the text and use New Text'
+        : 'No text extracted from file'
     )
   }
   if (text.length > MAX_TEXT_CHARS) {
-    throw new Error(`文字太多（${Math.round(text.length / 10000)} 万字），请只导入需要的部分`)
+    throw new Error(
+      `Text is too long (~${Math.round(text.length / 1000)}k characters); please import only what is needed`
+    )
   }
   return text
 }
@@ -52,9 +58,9 @@ async function readPdf(buffer: Buffer): Promise<string> {
     return text.join('\n\n')
   } catch (error) {
     if (error instanceof Error && error.name === 'PasswordException') {
-      throw new Error('PDF 有密码保护，请去掉密码后再导入')
+      throw new Error('This PDF is password-protected; please remove the password before importing')
     }
-    throw new Error('PDF 解析失败，文件可能已损坏')
+    throw new Error('Failed to parse PDF; the file may be corrupted')
   }
 }
 
@@ -64,7 +70,7 @@ async function readDocx(buffer: Buffer): Promise<string> {
     const { value } = await mammoth.extractRawText({ buffer })
     return value
   } catch {
-    throw new Error('Word 文件解析失败，文件可能已损坏或不是 .docx 格式')
+    throw new Error('Failed to parse Word file; it may be corrupted or not a valid .docx file')
   }
 }
 

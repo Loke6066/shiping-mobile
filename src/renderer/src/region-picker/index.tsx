@@ -62,12 +62,12 @@ const cancel = (): void => window.api.finishRegionPicker(null)
 function snipHint({ append, askFirst }: PickerData): string {
   if (askFirst) {
     return append
-      ? '松开鼠标后输入问题再追加；按住 Shift 松开直接追加到当前对话'
-      : '松开鼠标后输入问题；按住 Shift 松开直接发给 AI'
+      ? 'Release to type a question before appending; hold Shift + release to append directly'
+      : 'Release to type a question; hold Shift + release to send directly to AI'
   }
   return append
-    ? '松开鼠标即追加到当前对话；按住 Shift 松开可先输入问题'
-    : '松开鼠标即截图发给 AI；按住 Shift 松开可先输入问题'
+    ? 'Release to append to the current conversation; hold Shift + release to ask first'
+    : 'Release to send screenshot to AI; hold Shift + release to ask first'
 }
 
 /**
@@ -186,14 +186,14 @@ export default function RegionPicker() {
         >
           {oneShot ? (
             <>
-              <span>{data.append ? '拖动鼠标框选要追加的区域' : '拖动鼠标框选要识别的区域'}</span>
-              <span className="text-xs text-neutral-400">{snipHint(data)}，Esc 取消</span>
+              <span>{data.append ? 'Drag to select region to append' : 'Drag to select region to analyze'}</span>
+              <span className="text-xs text-neutral-400">{snipHint(data)}, Esc to cancel</span>
             </>
           ) : (
             <>
-              <span>{size ? `${size.width} × ${size.height}` : '拖动鼠标框选截图区域'}</span>
+              <span>{size ? `${size.width} × ${size.height}` : 'Drag to select capture region'}</span>
               <span className="text-xs text-neutral-400">
-                {size ? '可重新拖动；Enter 或双击确认，Esc 取消' : 'Esc 取消'}
+                {size ? 'Drag again to adjust; Enter or double-click to confirm, Esc to cancel' : 'Esc to cancel'}
               </span>
               <button
                 className="flex items-center gap-1 rounded-md bg-sky-500 px-3 py-1 hover:bg-sky-400 disabled:opacity-40 disabled:hover:bg-sky-500"
@@ -201,7 +201,7 @@ export default function RegionPicker() {
                 onClick={() => rect && confirm(rect)}
               >
                 <Check className="h-4 w-4" />
-                确定
+                Confirm
               </button>
             </>
           )}
@@ -210,7 +210,7 @@ export default function RegionPicker() {
             onClick={cancel}
           >
             <X className="h-4 w-4" />
-            取消
+            Cancel
           </button>
         </div>
       )}

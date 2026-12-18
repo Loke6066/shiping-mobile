@@ -18,6 +18,7 @@ import type { ReasoningEffort } from '../shared/api-profile'
 /** Hosts whose own spelling applies to every model; mirrors renderer lib/providers.ts */
 const OPENROUTER_HOSTS = ['openrouter.ai']
 const OPENAI_HOSTS = ['api.openai.com']
+const GROQ_HOSTS = ['api.groq.com']
 
 /**
  * What a platform says when it refuses one of the fields below, whatever the
@@ -49,9 +50,8 @@ export function thinkingOffFields(baseURL: string, model: string): Record<string
   const host = hostOf(baseURL)
   // OpenRouter translates its own field for whichever model it routes to
   if (onHosts(host, OPENROUTER_HOSTS)) return { reasoning: { enabled: false } }
-  // OpenAI rejects every field it does not know, so it gets only its own. A
-  // proxy serving GPT models under their own names behaves the same
-  if (onHosts(host, OPENAI_HOSTS) || /^(gpt-|o\d)/i.test(model)) {
+  // OpenAI (and Groq's reasoning models) reject unknown fields like `thinking`/`enable_thinking`
+  if (onHosts(host, OPENAI_HOSTS) || onHosts(host, GROQ_HOSTS) || /^(gpt-|o\d)/i.test(model)) {
     return { reasoning_effort: 'none' }
   }
   // DeepSeek, Zhipu and Doubao read `thinking`, Qwen reads `enable_thinking`,

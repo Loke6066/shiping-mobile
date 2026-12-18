@@ -1,4 +1,4 @@
-import { app, ipcMain } from 'electron'
+import { app, clipboard, ipcMain } from 'electron'
 import type { ModelMessage } from 'ai'
 import { getHintStream, getMemoStream, getPrewarmStream } from './ai'
 import { settings, getModeProfile, onSettingsChanged } from './settings'
@@ -11,11 +11,16 @@ import {
   onTranscriptionError,
   onTranscriptionStart
 } from './transcription'
-import { markMobileDirty, registerMobileSource } from './mobile-sync'
+import { markMobileDirty, onClipboardIngest, registerMobileSource } from './mobile-sync'
 import {
   countMeaningfulChars,
+  countWords,
+  DEFAULT_AUTO_COOLDOWN_MS,
+  isBackchannelOrFiller,
+  isUnwantedAutoClipboardText,
   looksLikeQuestion,
   NO_REPLY,
+  shouldTriggerAutoQuestion,
   type ConversationSnapshot,
   type AudioSource,
   type HintCard,
@@ -42,7 +47,7 @@ import {
 
 /** How much earlier conversation goes along as context, whichever runs out first */
 const CONTEXT_UTTERANCES = 20
-const CONTEXT_CHARS = 1500
+const CONTEXT_CHARS = 2400
 
 /**
  * The 外部知识库 searches with the sentences a hint is for; shorter than this
@@ -51,11 +56,11 @@ const CONTEXT_CHARS = 1500
 const SHORT_QUERY_CHARS = 20
 
 /**
- * The latest hints go along too, cut short, so the next one follows on from
- * them instead of saying the same again
+ * Rolling memory window of the latest 3–5 Q&A hints so follow-up questions
+ * keep deep context without repeating the same points
  */
-const CONTEXT_HINTS = 2
-const CONTEXT_HINT_CHARS = 160
+const CONTEXT_HINTS = 5
+const CONTEXT_HINT_CHARS = 280
 
 /**
  * A rolling memo of the call keeps what the context window has let go of: what
@@ -75,15 +80,15 @@ const MEMO_HINT_CHARS = 300
 /** After a failed fold; the sentences wait meanwhile, still within the context window */
 const MEMO_RETRY = 30_000
 const MEMO_SYSTEM = [
-  '你在为一位正在通话（多为面试）的用户维护对话备忘。把【新的一段对话】合并进【当前备忘】，输出更新后的完整备忘。',
-  '「对方」是通话另一方说的话；「提示」是给用户的回答建议，用户大致会照着说。',
-  '「我（实际回答）」是用户真实说过的话，不能当成对方的问题；与提示建议有差别时，以实际回答为准记入【已给出的说法】。',
-  '固定四节，没有内容的节写「无」：',
-  '【对方问过的问题】每题一行，最新的在最后',
-  '【对方透露的信息】公司、岗位、团队、项目、要求等',
-  '【已给出的说法】提示里说过的经历、数字、立场，后面的提示不能与之矛盾',
-  '【对方关注点】从提问推断',
-  `合并去重，不超过 ${MEMO_CHARS - 100} 字，超长时先删最早的问题。只输出备忘本身，不要解释。`
+  'You maintain a rolling conversation memo for a user currently on a call (usually an interview). Merge [New Conversation Segment] into [Current Memo] and output the complete updated memo.',
+  '"Other Party" is what the other participant said; "Hint" is the suggested response given to the user, which the user roughly follows.',
+  '"Me (Actual Answer)" is what the user actually said and must never be treated as the other party’s question; if it differs from the suggested hint, record the user’s actual words under [Statements Already Given].',
+  'Always keep these exact four sections (write "None" if a section has no content):',
+  '[Questions Asked by Other Party] One per line, newest last',
+  '[Information Shared by Other Party] Company, role, team, project, requirements, etc.',
+  '[Statements Already Given] Experience, numbers, and positions given so far; later hints must stay consistent',
+  '[Other Party’s Focus] Inferred from their questions',
+  `Merge and deduplicate within ${MEMO_CHARS - 100} characters; remove the oldest questions first if too long. Output only the memo itself with no explanation.`
 ].join('\n')
 
 /**
@@ -110,6 +115,7 @@ const QUESTION_MIN_CHARS = 2
 /** The phones get the latest hints and what they answer, not the whole call */
 const MOBILE_HINTS = 20
 const MOBILE_UTTERANCES = 60
+const MOBILE_REASONING_LIMIT = 4000
 
 /** How long changes gather before the record on disk is rewritten */
 const SAVE_DELAY = 1500
@@ -127,6 +133,12 @@ let saveTimer: NodeJS.Timeout | null = null
 let listenError: string | undefined
 /** The last save failed and the user was told; not again until one succeeds */
 let saveFailed = false
+/** Question Clipboard text mirrored between desktop renderer and mobile */
+let draftQuestion = ''
+/** Auto Scroll toggle state synced from desktop renderer */
+let autoScrollEnabled = false
+/** Active Live Mode scene name synced from desktop renderer */
+let sceneName = ''
 
 let memo = ''
 /** The last utterance folded into `memo` */
@@ -159,10 +171,50 @@ const generations = new Map<number, number>()
  * sentence, and its length then. Growing past it means the other side was not
  * done after all, and the card is written again.
  */
-const earlyStarts = new Map<number, { utteranceId: number; chars: number }>()
+const earlyStarts = new Map<
+  number,
+  { utteranceId: number; chars: number; hadCompleteQuestion: boolean }
+>()
 let earlyTimer: NodeJS.Timeout | null = null
 /** The open sentence the timer waits on, as it read when the timer was set */
 let earlyCandidate: { id: number; text: string } | null = null
+
+/** Smart debounce timer holding setup statements while waiting for a follow-up question */
+let statementTimer: NodeJS.Timeout | null = null
+/** Metadata per auto-triggered card for post-trigger buffer merging */
+const autoHintMeta = new Map<number, { startedAt: number; hadQuestion: boolean }>()
+
+/** Auto-mode post-trigger cooldown: ignores follow-up questions/words for 3-4s after an auto answer triggers */
+let autoCooldownUntil = 0
+let autoCooldownToId = 0
+const ignoredAutoUtteranceIds = new Set<number>()
+
+function autoCooldownMs(): number {
+  const raw = (settings as { conversationAutoCooldownMs?: unknown }).conversationAutoCooldownMs
+  if (raw === undefined || raw === null) return DEFAULT_AUTO_COOLDOWN_MS
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : DEFAULT_AUTO_COOLDOWN_MS
+}
+
+function armAutoCooldown(toId: number): void {
+  if (settings.conversationHintMode !== 'auto') return
+  const ms = autoCooldownMs()
+  if (ms <= 0) return
+  autoCooldownUntil = Date.now() + ms
+  autoCooldownToId = Math.max(autoCooldownToId, toId)
+}
+
+function resetAutoCooldown(): void {
+  autoCooldownUntil = 0
+  autoCooldownToId = 0
+  ignoredAutoUtteranceIds.clear()
+}
+
+function isDuringAutoCooldown(utteranceId: number): boolean {
+  if (settings.conversationHintMode !== 'auto') return false
+  if (ignoredAutoUtteranceIds.has(utteranceId)) return true
+  return autoCooldownUntil > 0 && Date.now() < autoCooldownUntil && utteranceId > autoCooldownToId
+}
 
 /** Tell the page, and the phones; every change to the conversation goes through here */
 function send(channel: string, ...args: unknown[]) {
@@ -202,7 +254,11 @@ function saveNow() {
     },
     (error) => {
       console.error('Failed to save the conversation:', error)
-      if (!saveFailed) send('conversation-notice', '对话记录保存失败，请检查设置里的保存目录')
+      if (!saveFailed)
+        send(
+          'conversation-notice',
+          'Failed to save conversation log; check the save directory in Settings'
+        )
       saveFailed = true
     }
   )
@@ -212,10 +268,23 @@ function minChars(): number {
   return settings.conversationMinChars || 1
 }
 
-/** Whether a sentence is worth a hint by itself; short questions count, 「好的」「嗯」 do not */
+/** Whether a sentence is worth a hint by itself; short questions count, backchannels do not */
 function enoughToAnswer(text: string): boolean {
   const needed = looksLikeQuestion(text) ? Math.min(minChars(), QUESTION_MIN_CHARS) : minChars()
   return countMeaningfulChars(text) >= needed
+}
+
+/**
+ * Filter out interviewer backchannels ("hmm", "okay", "alright"), short < 3 word
+ * remarks without question intent, and short non-questions during active-reading freeze.
+ */
+function shouldIgnoreAutoUtterance(text: string): boolean {
+  if (isBackchannelOrFiller(text) || !enoughToAnswer(text)) return true
+  if (settings.conversationAutoLockReading && hints.some(answered)) {
+    const hasCjk = /[\u4e00-\u9fff]/.test(text)
+    if (!hasCjk && !looksLikeQuestion(text) && countWords(text) < 5) return true
+  }
+  return false
 }
 
 /** The sentence the recogniser is still revising, if any */
@@ -255,10 +324,26 @@ function handleSentence(text: string, final: boolean, source?: AudioSource) {
     if (waiting) void startHint(waiting, waiting.fromId, waiting.toId, 'auto')
     return
   }
+
+  // In Auto mode only, ignore any follow-up speech arriving within the post-trigger cooldown
+  // (e.g. "and how you face this issue") so it neither triggers a new hint nor pastes to clipboard.
+  if (source !== 'microphone' && isDuringAutoCooldown(utterance.id)) {
+    ignoredAutoUtteranceIds.add(utterance.id)
+    utterance.autoIgnored = true
+    hintedUpTo = Math.max(hintedUpTo, utterance.id)
+  } else if (utterance.autoIgnored && settings.conversationHintMode !== 'auto') {
+    delete utterance.autoIgnored
+  }
+
   publishUtterance(utterance)
 
   // Own speech is history, never a question or an interruption of the other side.
   if (source === 'microphone') {
+    if (final) void updateMemo()
+    return
+  }
+
+  if (utterance.autoIgnored && settings.conversationHintMode === 'auto') {
     if (final) void updateMemo()
     return
   }
@@ -275,10 +360,11 @@ function handleSentence(text: string, final: boolean, source?: AudioSource) {
 /** A hint started early whose sentence has since grown by more than a revision */
 function outgrown(card: HintCard, utterance: Utterance): boolean {
   const start = earlyStarts.get(card.id)
-  return (
-    start?.utteranceId === utterance.id &&
-    countMeaningfulChars(utterance.text) > start.chars + EARLY_SLACK
-  )
+  if (start?.utteranceId !== utterance.id) return false
+  // If the early-started utterance already held a complete question ('?'), keep its answer
+  // undisturbed in Auto mode instead of restarting on immediate follow-up chatter.
+  if (start.hadCompleteQuestion && settings.conversationHintMode === 'auto') return false
+  return countMeaningfulChars(utterance.text) > start.chars + EARLY_SLACK
 }
 
 /**
@@ -289,10 +375,12 @@ function outgrown(card: HintCard, utterance: Utterance): boolean {
  */
 function onSentenceGrowing(utterance: Utterance) {
   if (settings.conversationHintMode !== 'auto') return
+  clearStatementWait()
   const longEnough = countMeaningfulChars(utterance.text) >= minChars()
+  const isQuestion = shouldTriggerAutoQuestion(utterance.text)
   for (const card of hints) {
     if (card.source !== 'auto') continue
-    const overtaken = card.status === 'streaming' && utterance.id > card.toId && longEnough
+    const overtaken = card.status === 'streaming' && utterance.id > card.toId && longEnough && isQuestion
     const early =
       (card.status === 'streaming' || card.status === 'done') && outgrown(card, utterance)
     if (!overtaken && !early) continue
@@ -306,10 +394,58 @@ function onSentenceGrowing(utterance: Utterance) {
   }
 }
 
+function clearStatementWait() {
+  if (statementTimer) clearTimeout(statementTimer)
+  statementTimer = null
+}
+
 function cancelEarlyHint() {
   if (earlyTimer) clearTimeout(earlyTimer)
   earlyTimer = null
   earlyCandidate = null
+}
+
+function flushStatementWait() {
+  statementTimer = null
+  if (settings.conversationHintMode !== 'auto') return
+  if (waitingCard()) return
+  const latest = utterances.findLast((u) => u.source !== 'microphone' && u.final)
+  if (!latest || latest.id <= hintedUpTo) return
+  const fromId = hintedUpTo + 1
+  const spanText = utterances
+    .filter((u) => u.source !== 'microphone' && u.id >= fromId && u.id <= latest.id)
+    .map((u) => u.text.trim())
+    .filter(Boolean)
+    .join(' ')
+  if (!spanText || isBackchannelOrFiller(spanText)) {
+    hintedUpTo = latest.id
+    return
+  }
+  if (!shouldTriggerAutoQuestion(spanText)) return
+  const card = createCard(fromId, latest.id)
+  autoHintMeta.set(card.id, { startedAt: Date.now(), hadQuestion: true })
+  void startHint(card, fromId, latest.id, 'auto')
+}
+
+/**
+ * Check if a new question arrived quickly enough after a recent auto hint that
+ * it represents Part 2 of the same multi-part question; if so, abort Part 1's
+ * stream and return that card so both sentences merge into one fresh call.
+ */
+function mergeableRecentAutoCard(utterance: Utterance): HintCard | undefined {
+  if (autoCooldownMs() > 0 && Date.now() < autoCooldownUntil) return undefined
+  const windowMs = Number(settings.conversationMergeWindowMs) || 0
+  if (windowMs <= 0) return undefined
+  const last = hints.at(-1)
+  if (!last || last.source !== 'auto') return undefined
+  if (last.toId >= utterance.id) return undefined
+  const meta = autoHintMeta.get(last.id)
+  if (!meta || Date.now() - meta.startedAt > windowMs) return undefined
+  if (!shouldTriggerAutoQuestion(utterance.text)) return undefined
+  if (last.status === 'streaming') return last
+  // Fast LLM already finished Part 1 (a setup statement) just before Part 2 question arrived
+  if (!meta.hadQuestion) return last
+  return undefined
 }
 
 /**
@@ -325,7 +461,7 @@ function scheduleEarlyHint(utterance: Utterance) {
   cancelEarlyHint()
   if (settings.conversationHintMode !== 'auto') return
   if (settings.conversationSilenceMs <= EARLY_IDLE) return
-  if (!looksLikeQuestion(utterance.text) || !enoughToAnswer(utterance.text)) return
+  if (!shouldTriggerAutoQuestion(utterance.text) || !enoughToAnswer(utterance.text)) return
   const waiting = waitingCard()
   if (!waiting && utterance.id <= hintedUpTo) return
   earlyCandidate = { id: utterance.id, text: utterance.text }
@@ -343,9 +479,18 @@ function scheduleEarlyHint(utterance: Utterance) {
 
 function onSentenceFinished(utterance: Utterance) {
   cancelEarlyHint()
+  clearStatementWait()
   // A withdrawn hint was promised: finish it whatever the mode is by now
   const waiting = waitingCard()
   if (waiting) {
+    const mergedText = utterances
+      .filter((u) => u.source !== 'microphone' && u.id >= waiting.fromId && u.id <= utterance.id)
+      .map((u) => u.text.trim())
+      .join(' ')
+    autoHintMeta.set(waiting.id, {
+      startedAt: Date.now(),
+      hadQuestion: looksLikeQuestion(mergedText)
+    })
     void startHint(waiting, waiting.fromId, utterance.id, 'auto')
     return
   }
@@ -355,15 +500,68 @@ function onSentenceFinished(utterance: Utterance) {
     const rewrite =
       (early.status === 'streaming' || early.status === 'done') && outgrown(early, utterance)
     earlyStarts.delete(early.id)
-    if (rewrite) void startHint(early, early.fromId, utterance.id, 'auto')
+    if (rewrite) {
+      autoHintMeta.set(early.id, {
+        startedAt: Date.now(),
+        hadQuestion: looksLikeQuestion(utterance.text)
+      })
+      void startHint(early, early.fromId, utterance.id, 'auto')
+    }
     return
   }
   if (settings.conversationHintMode !== 'auto') return
   if (utterance.id <= hintedUpTo) return
-  // 「好的」「嗯」: nothing to answer. The sentences skipped here still go along
-  // with the next hint, as part of what it covers
-  if (!enoughToAnswer(utterance.text)) return
-  void startHint(createCard(hintedUpTo + 1, utterance.id), hintedUpTo + 1, utterance.id, 'auto')
+
+  // Skip interviewer backchannels ("hmm", "okay", "right", "thanks", "thank you") and tiny remarks
+  if (shouldIgnoreAutoUtterance(utterance.text)) {
+    const hasPendingSetup = utterances.some(
+      (u) =>
+        u.source !== 'microphone' &&
+        u.id > hintedUpTo &&
+        u.id < utterance.id &&
+        !shouldIgnoreAutoUtterance(u.text)
+    )
+    if (!hasPendingSetup) {
+      hintedUpTo = utterance.id
+    }
+    return
+  }
+
+  const fromId = hintedUpTo + 1
+  const pendingText = utterances
+    .filter((u) => u.source !== 'microphone' && u.id >= fromId && u.id <= utterance.id)
+    .map((u) => u.text.trim())
+    .filter(Boolean)
+    .join(' ')
+
+  // In Auto mode, ONLY trigger when an interview question starter word/phrase is detected;
+  // otherwise keep waiting calmly in Question Clipboard without triggering.
+  if (!shouldTriggerAutoQuestion(utterance.text) && !shouldTriggerAutoQuestion(pendingText)) {
+    return
+  }
+
+  // If Part 2 arrives right after an auto-triggered Part 1, abort & merge into one call
+  const mergeCard = mergeableRecentAutoCard(utterance)
+  if (mergeCard) {
+    stopStream(mergeCard.id)
+    const combinedText = utterances
+      .filter((u) => u.source !== 'microphone' && u.id >= mergeCard.fromId && u.id <= utterance.id)
+      .map((u) => u.text.trim())
+      .join(' ')
+    autoHintMeta.set(mergeCard.id, {
+      startedAt: Date.now(),
+      hadQuestion: shouldTriggerAutoQuestion(combinedText)
+    })
+    void startHint(mergeCard, mergeCard.fromId, utterance.id, 'auto')
+    return
+  }
+
+  const card = createCard(fromId, utterance.id)
+  autoHintMeta.set(card.id, {
+    startedAt: Date.now(),
+    hadQuestion: true
+  })
+  void startHint(card, fromId, utterance.id, 'auto')
 }
 
 function createCard(fromId: number, toId: number): HintCard {
@@ -427,11 +625,11 @@ function memoTranscript(upTo: number): string {
   for (const utterance of utterances) {
     if (utterance.id <= memoUpTo || utterance.id > upTo || !utterance.text.trim()) continue
     lines.push(
-      `${utterance.source === 'microphone' ? '我（实际回答）' : '对方'}：${utterance.text.trim()}`
+      `${utterance.source === 'microphone' ? 'Me (Actual Answer)' : 'Other Party'}: ${utterance.text.trim()}`
     )
     for (const card of hints) {
       if (card.toId === utterance.id && answered(card)) {
-        lines.push(`提示：${cut(card.text.trim(), MEMO_HINT_CHARS)}`)
+        lines.push(`Hint: ${cut(card.text.trim(), MEMO_HINT_CHARS)}`)
       }
     }
   }
@@ -449,7 +647,7 @@ async function updateMemo(): Promise<void> {
 
   const controller = new AbortController()
   memoController = controller
-  const prompt = `【当前备忘】\n${memo || '（空）'}\n\n【新的一段对话】\n${memoTranscript(upTo)}`
+  const prompt = `[Current Memo]\n${memo || '(Empty)'}\n\n[New Conversation Segment]\n${memoTranscript(upTo)}`
   const outcome = await consumeStream(
     (signal) => getMemoStream(MEMO_SYSTEM, prompt, signal),
     controller,
@@ -528,7 +726,7 @@ function buildMessages(
   // Most recent first, until the budget runs out
   for (let i = earlier.length - 1; i >= 0 && context.length < CONTEXT_UTTERANCES; i--) {
     const text = hasSelf
-      ? `${earlier[i].source === 'microphone' ? '我（实际回答）' : '对方'}：${earlier[i].text}`
+      ? `${earlier[i].source === 'microphone' ? 'Me (Actual Answer)' : 'Other Party'}: ${earlier[i].text}`
       : earlier[i].text
     chars += text.length
     if (chars > CONTEXT_CHARS && context.length > 0) break
@@ -543,22 +741,24 @@ function buildMessages(
 
   const parts: string[] = []
   if (memo && fromId > memoUpTo) {
-    parts.push(`【更早对话的备忘】（前面对话的摘要，提示要与其中的说法保持一致）\n${memo}`)
+    parts.push(`[Earlier Conversation Memo] (Summary of earlier dialogue; keep hints consistent with it)\n${memo}`)
   }
   if (context.length > 0)
     parts.push(
-      `${hasSelf ? '【之前对话原文】（我（实际回答）是用户说过的话）' : '【之前对方说过的话】'}\n${context.join('\n')}`
+      `${hasSelf ? '[Earlier Conversation Transcript] ("Me (Actual Answer)" is what the user actually said)' : '[What the Other Party Said Earlier]'}\n${context.join('\n')}`
     )
   if (given.length > 0) {
     parts.push(
-      `【你最近给过的提示（节选）】\n${given.join('\n---\n')}\n\n对方若是追问，接着这个思路往下说；不要重复已经给过的内容。`
+      `[Your Recent Hints (Excerpts)]\n${given.join('\n---\n')}\n\nIf the other party is following up, continue along this thread without repeating what you already gave.`
     )
   }
   parts.push(
-    `【对方刚才说的话】${unfinished ? '（还没说完）' : ''}\n${focus.map((u) => u.text).join('\n')}`
+    `[What the Other Party Just Said]${unfinished ? ' (Still speaking)' : ''}\n${focus.map((u) => u.text).join('\n')}`
   )
   if (previous?.trim()) {
-    parts.push(`【上一版提示】\n${previous}\n\n请换一个角度重新给出提示，不要重复上一版。`)
+    parts.push(
+      `[Previous Hint Draft]\n${previous}\n\nProvide a new hint from a different angle without repeating the previous version.`
+    )
   }
   return [{ role: 'user', content: parts.join('\n\n') }]
 }
@@ -590,7 +790,11 @@ async function startHint(
   earlyStarts.delete(card.id)
   const last = utterances.find((u) => u.id === toId)
   if (early && last) {
-    earlyStarts.set(card.id, { utteranceId: toId, chars: countMeaningfulChars(last.text) })
+    earlyStarts.set(card.id, {
+      utteranceId: toId,
+      chars: countMeaningfulChars(last.text),
+      hadCompleteQuestion: /[?？][\s\p{P}]*$/u.test(last.text.trim())
+    })
   }
   Object.assign(card, {
     fromId,
@@ -603,11 +807,12 @@ async function startHint(
     latencyMs: undefined
   } satisfies Partial<HintCard>)
   hintedUpTo = Math.max(hintedUpTo, toId)
+  if (source === 'auto') armAutoCooldown(toId)
   publishHint(card)
 
   if (!getModeProfile('conversation').apiKey) {
     card.status = 'error'
-    card.error = '对话模式使用的 AI 配置未填写 API Key，请到「设置 → AI 模型」填写'
+    card.error = 'No API Key configured for Live Mode’s AI profile; set it in Settings -> AI Models'
     publishHint(card)
     return
   }
@@ -658,6 +863,7 @@ async function startHint(
  * phone's 出提示 that cannot see the notice on the desktop.
  */
 export function requestHint(): boolean {
+  clearStatementWait()
   const latest = utterances.findLast((u) => u.source !== 'microphone')
   const current = [...hints]
     .reverse()
@@ -679,8 +885,111 @@ export function requestHint(): boolean {
     void startHint(last, last.fromId, last.toId, 'manual', last.text)
     return true
   }
-  send('conversation-notice', '还没有识别到对方说话')
+  send('conversation-notice', 'No speech from the other party detected yet')
   return false
+}
+
+export function getDraftQuestion(): string {
+  return draftQuestion
+}
+
+export function setDraftQuestion(text: string, notifyRenderer = true): void {
+  const next = typeof text === 'string' ? text : ''
+  if (next === draftQuestion) return
+  draftQuestion = next
+  markMobileDirty()
+  if (notifyRenderer) {
+    const mainWindow = global.mainWindow
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('conversation-draft-updated', draftQuestion)
+    }
+  }
+}
+
+export function ingestClipboardQuestion(
+  rawText: string,
+  autoTrigger = true
+): { ok: boolean; submitted?: boolean; ignored?: boolean; message?: string } {
+  const incoming = typeof rawText === 'string' ? rawText.trim() : ''
+  if (!incoming) return { ok: false, message: 'Empty question text' }
+
+  const isAuto = settings.conversationHintMode === 'auto'
+  if (isAuto && autoTrigger) {
+    if (!draftQuestion.trim() && isUnwantedAutoClipboardText(incoming)) {
+      return { ok: true, ignored: true }
+    }
+    const combined = draftQuestion.trim() ? `${draftQuestion.trim()} ${incoming}` : incoming
+    if (shouldTriggerAutoQuestion(combined)) {
+      const ok = askConversationQuestion(combined, 'auto')
+      return { ok, submitted: ok }
+    }
+    setDraftQuestion(combined, true)
+    return { ok: true, submitted: false }
+  }
+
+  const combined = draftQuestion.trim() ? `${draftQuestion.trim()} ${incoming}` : incoming
+  setDraftQuestion(combined, true)
+  return { ok: true, submitted: false }
+}
+
+/**
+ * Submit a staged or pasted question from the UI Question Clipboard box or mobile.
+ * If the text matches unhinted speaker utterances verbatim, reuse that span;
+ * otherwise record a clean final speaker utterance so context, memo, and card
+ * headers reflect the exact question the user submitted.
+ */
+export function askConversationQuestion(
+  rawQuestion: string,
+  source: HintCard['source'] = 'manual'
+): boolean {
+  cancelEarlyHint()
+  clearStatementWait()
+  const question = rawQuestion.trim()
+  if (!question) {
+    send('conversation-notice', 'Please enter or paste a question first')
+    return false
+  }
+  setDraftQuestion('', true)
+
+  const unhinted = utterances.filter((u) => u.source !== 'microphone' && u.id > hintedUpTo)
+  const latestUnhinted = unhinted.at(-1)
+  const normalized = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+  if (
+    latestUnhinted &&
+    normalized(unhinted.map((u) => u.text).join(' ')) === normalized(question)
+  ) {
+    const fromId = hintedUpTo + 1
+    const card = createCard(fromId, latestUnhinted.id)
+    void startHint(card, fromId, latestUnhinted.id, source)
+    return true
+  }
+
+  // Mark any raw unhinted ASR fragments from this turn as covered so a later
+  // generic requestHint() doesn't re-answer the unedited raw fragments.
+  if (latestUnhinted) {
+    for (const u of unhinted) {
+      if (!u.final) {
+        u.final = true
+        publishUtterance(u)
+      }
+    }
+    hintedUpTo = Math.max(hintedUpTo, latestUnhinted.id)
+  }
+
+  const utterance: Utterance = {
+    id: nextUtteranceId++,
+    text: question,
+    final: true,
+    source: 'system'
+  }
+  utterances.push(utterance)
+  startedAt ||= Date.now()
+  publishUtterance(utterance)
+
+  const card = createCard(utterance.id, utterance.id)
+  void startHint(card, utterance.id, utterance.id, source)
+  return true
 }
 
 /**
@@ -689,6 +998,7 @@ export function requestHint(): boolean {
  */
 export function stopHints(): boolean {
   cancelEarlyHint()
+  clearStatementWait()
   let stopped = false
   for (const card of hints) {
     if (card.status === 'streaming') {
@@ -708,7 +1018,10 @@ export function stopHints(): boolean {
 export function clearConversation(): void {
   for (const id of [...streams.keys()]) stopStream(id)
   cancelEarlyHint()
+  clearStatementWait()
   earlyStarts.clear()
+  autoHintMeta.clear()
+  resetAutoCooldown()
   resetMemo()
   // The last changes still go into this conversation's file; the next one gets its own
   if (saveTimer) saveNow()
@@ -718,7 +1031,14 @@ export function clearConversation(): void {
   nextHintId = 1
   hintedUpTo = 0
   startedAt = 0
+  draftQuestion = ''
   send('conversation-cleared')
+}
+
+export function setConversationAutoScroll(enabled: boolean): void {
+  if (autoScrollEnabled === enabled) return
+  autoScrollEnabled = enabled
+  markMobileDirty()
 }
 
 function getSnapshot(): ConversationSnapshot {
@@ -734,21 +1054,34 @@ registerMobileSource('conversation', () => {
   const from = recent[0]?.fromId ?? 0
   return {
     utterances: utterances
-      .filter((u) => u.id >= from)
+      .filter((u) => u.id >= from || (hintedUpTo > 0 ? u.id > hintedUpTo : true))
       .slice(-MOBILE_UTTERANCES)
       .map((u) => ({ ...u })),
-    hints: recent.map(({ id, fromId, toId, status, text, error }) => ({
+    hints: recent.map(({ id, fromId, toId, status, text, error, source, latencyMs, reasoning }) => ({
       id,
       fromId,
       toId,
       status,
       text,
-      error
+      error,
+      source,
+      latencyMs,
+      ...(reasoning ? { reasoning: reasoning.slice(-MOBILE_REASONING_LIMIT) } : {})
     })),
     listening: isTranscriptionRunning('conversation'),
-    listenError
+    listenError,
+    hintMode: settings.conversationHintMode,
+    draftQuestion,
+    transcriptHidden: Boolean(settings.conversationTranscriptHidden),
+    teleprompterMode: Boolean(settings.teleprompterMode),
+    autoScrollEnabled,
+    autoScrollSpeed: settings.autoScrollSpeed ?? 0.2,
+    ...(sceneName ? { sceneName } : {}),
+    ...(settings.theme ? { theme: settings.theme } : {})
   }
 })
+
+onClipboardIngest?.((text, autoTrigger) => ingestClipboardQuestion(text, autoTrigger))
 
 onConversationSentence(handleSentence)
 
@@ -777,12 +1110,22 @@ onTranscriptionEnd(() => {
     publishUtterance(utterance)
   }
   const waiting = waitingCard()
-  if (waiting)
+  if (waiting) {
+    clearStatementWait()
     void startHint(waiting, waiting.fromId, Math.max(waiting.toId, open?.id ?? 0), 'auto')
+    return
+  }
+  if (statementTimer) {
+    clearStatementWait()
+    flushStatementWait()
+  }
 })
 
 // Turned on (or pointed at another folder) mid-conversation: save what is there already
 onSettingsChanged((previous) => {
+  if (settings.conversationHintMode === 'manual' && previous.conversationHintMode !== 'manual') {
+    resetAutoCooldown()
+  }
   if (!settings.conversationAutoSave) return
   if (
     previous.conversationAutoSave &&
@@ -803,11 +1146,35 @@ app.on('will-quit', () => {
 
 ipcMain.handle('conversation:get-snapshot', () => getSnapshot())
 ipcMain.handle('conversation:request-hint', () => requestHint())
+ipcMain.handle('conversation:ask-question', (_event, question: unknown) =>
+  askConversationQuestion(typeof question === 'string' ? question : '')
+)
+ipcMain.handle('conversation:set-draft', (_event, text: unknown) => {
+  setDraftQuestion(typeof text === 'string' ? text : '', false)
+})
+ipcMain.handle('conversation:sync-ui-state', (_event, patch: unknown) => {
+  if (!patch || typeof patch !== 'object') return
+  const p = patch as { autoScrollEnabled?: unknown; sceneName?: unknown }
+  let dirty = false
+  if (typeof p.autoScrollEnabled === 'boolean' && p.autoScrollEnabled !== autoScrollEnabled) {
+    autoScrollEnabled = p.autoScrollEnabled
+    dirty = true
+  }
+  if (typeof p.sceneName === 'string' && p.sceneName !== sceneName) {
+    sceneName = p.sceneName
+    dirty = true
+  }
+  if (dirty) markMobileDirty()
+})
 ipcMain.handle('conversation:stop-hints', () => stopHints())
 ipcMain.handle('conversation:clear', () => clearConversation())
+ipcMain.handle('clipboard:read-text', () => clipboard.readText())
+ipcMain.handle('clipboard:write-text', (_event, text: unknown) => {
+  clipboard.writeText(typeof text === 'string' ? text : '')
+})
 // A start that failed in the page: the audio capture never reaches recognition,
 // so only the page knows why, and a phone that asked for it would hear nothing
 ipcMain.handle('conversation:listen-failed', (_event, message: unknown) => {
-  listenError = String(message || '启动监听失败')
+  listenError = String(message || 'Failed to start listening')
   markMobileDirty()
 })

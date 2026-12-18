@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Bot,
   Camera,
+  FileText,
   HelpCircle,
   Keyboard,
   LibraryBig,
@@ -19,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { useSettingsStore } from '@/lib/store/settings'
 import { useAppStore } from '@/lib/store/app'
 import { MODE_PATHS } from '@/lib/use-mode-page'
+import { isMobileStandalone } from '@/lib/utils/env'
 import { AiModelsSection } from './sections/AiModelsSection'
 import { VoiceSection } from './sections/VoiceSection'
 import { AppearanceSection } from './sections/AppearanceSection'
@@ -26,12 +28,14 @@ import { ShortcutsSection } from './sections/ShortcutsSection'
 import { ScreenshotSection } from './sections/ScreenshotSection'
 import { ConversationSection } from './sections/ConversationSection'
 import { KnowledgeSection } from './sections/KnowledgeSection'
+import { ResumeSection } from './sections/ResumeSection'
 import { MobileSection } from './sections/MobileSection'
 import { NetworkSection } from './sections/NetworkSection'
 import { ScrollPanel } from '@/components/ScrollPanel'
 
 type Tab =
   | 'ai'
+  | 'resume'
   | 'network'
   | 'knowledge'
   | 'voice'
@@ -47,22 +51,23 @@ type Tab =
  */
 const NAV: { heading: string; items: { tab: Tab; label: string; Icon: LucideIcon }[] }[] = [
   {
-    heading: '通用',
+    heading: 'General',
     items: [
-      { tab: 'ai', label: 'AI 模型', Icon: Bot },
-      { tab: 'network', label: '网络代理', Icon: Network },
-      { tab: 'knowledge', label: '资料库', Icon: LibraryBig },
-      { tab: 'voice', label: '语音', Icon: Mic },
-      { tab: 'appearance', label: '界面与隐私', Icon: Palette },
-      { tab: 'mobile', label: '手机同步', Icon: Smartphone },
-      { tab: 'shortcuts', label: '快捷键', Icon: Keyboard }
+      { tab: 'ai', label: 'AI Models', Icon: Bot },
+      { tab: 'resume', label: 'Resume & JD', Icon: FileText },
+      { tab: 'knowledge', label: 'Knowledge Base', Icon: LibraryBig },
+      { tab: 'voice', label: 'Voice', Icon: Mic },
+      { tab: 'network', label: 'Network Proxy', Icon: Network },
+      { tab: 'appearance', label: 'UI & Privacy', Icon: Palette },
+      { tab: 'mobile', label: 'Mobile Sync', Icon: Smartphone },
+      { tab: 'shortcuts', label: 'Shortcuts', Icon: Keyboard }
     ]
   },
   {
-    heading: '模式',
+    heading: 'Modes',
     items: [
-      { tab: 'screenshot', label: '截图模式', Icon: Camera },
-      { tab: 'conversation', label: '对话模式', Icon: MessagesSquare }
+      { tab: 'screenshot', label: 'Screenshot Mode', Icon: Camera },
+      { tab: 'conversation', label: 'Live Mode', Icon: MessagesSquare }
     ]
   }
 ]
@@ -104,6 +109,7 @@ export default function SettingsPage() {
 
   const sections: Record<Tab, ReactNode> = {
     ai: <AiModelsSection />,
+    resume: <ResumeSection />,
     network: <NetworkSection />,
     knowledge: <KnowledgeSection />,
     voice: <VoiceSection />,
@@ -133,7 +139,7 @@ export default function SettingsPage() {
             </Link>
           </Button>
         </div>
-        <h1>设置</h1>
+        <h1>Settings</h1>
       </div>
 
       {/* The page itself never scrolls: the nav stays put, the content scrolls */}
@@ -148,7 +154,13 @@ export default function SettingsPage() {
                 <div className="px-3 pt-3 pb-1 text-xs opacity-60 select-none max-[640px]:hidden">
                   {group.heading}
                 </div>
-                {group.items.map(({ tab: itemTab, label, Icon }) => (
+                {group.items
+                  .filter(
+                    ({ tab: itemTab }) =>
+                      !isMobileStandalone ||
+                      (itemTab !== 'shortcuts' && itemTab !== 'mobile' && itemTab !== 'network')
+                  )
+                  .map(({ tab: itemTab, label, Icon }) => (
                   <button
                     key={itemTab}
                     aria-label={label}
@@ -169,11 +181,11 @@ export default function SettingsPage() {
               <Link
                 to="/help"
                 state={{ from: `/settings?tab=${tab}` }}
-                aria-label="帮助"
+                aria-label="Help"
                 className="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors select-none hover:bg-gray-300/40 max-[640px]:justify-center max-[640px]:px-0"
               >
                 <HelpCircle className="h-4 w-4 shrink-0" />
-                <span className="truncate max-[640px]:hidden">帮助</span>
+                <span className="truncate max-[640px]:hidden">Help</span>
               </Link>
             </div>
           </nav>

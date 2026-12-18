@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Pointer, PointerOff, OctagonX, MessageCircle } from 'lucide-react'
+import { Camera, ImagePlus, Pointer, PointerOff, OctagonX, MessageCircle } from 'lucide-react'
 import { useSolutionStore } from '@/lib/store/solution'
 import { useShortcutsStore } from '@/lib/store/shortcuts'
 import { useAppStore } from '@/lib/store/app'
 import { useSettingsStore } from '@/lib/store/settings'
+import { isMobileStandalone } from '@/lib/utils/env'
 import { formatDuration } from '@/lib/utils/duration'
 import { useElapsed } from '@/lib/use-elapsed'
 import ShortcutRenderer from '@/components/ShortcutRenderer'
 import { Button } from '@/components/ui/button'
+import { AutoScrollControl } from '@/components/AutoScrollControl'
 import { Dialog, DialogTitle, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 
@@ -45,8 +47,8 @@ export function AppStatusBar() {
   // Come here by 框选识别, the next part is likelier framed too; unless that key was cleared
   const append =
     snipSession && shortcuts.snipAppendScreenshot?.key
-      ? { key: shortcuts.snipAppendScreenshot.key, label: '框选追加截图' }
-      : { key: shortcuts.appendScreenshot.key, label: '追加截图' }
+      ? { key: shortcuts.snipAppendScreenshot.key, label: 'Snip & Append' }
+      : { key: shortcuts.appendScreenshot.key, label: 'Append' }
 
   useEffect(() => {
     if (!canDismiss || isDialogOpen) return
@@ -105,7 +107,7 @@ export function AppStatusBar() {
         {isReceivingSolution ? (
           <div className="flex items-center space-x-2">
             <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-r-2 border-[currentColor]"></div>
-            <span className="text-sm">正在生成...</span>
+            <span className="text-sm">Generating...</span>
             {elapsed !== null && (
               <span className="text-sm tabular-nums opacity-70">{formatDuration(elapsed)}</span>
             )}
@@ -116,7 +118,7 @@ export function AppStatusBar() {
                 onClick={handleStop}
               >
                 <OctagonX className="w-4 h-4" />
-                停止生成
+                Stop
                 <ShortcutRenderer
                   shortcut={shortcuts.stopSolutionStream.key}
                   className="inline-block border bg-transparent py-0 px-1"
@@ -126,9 +128,9 @@ export function AppStatusBar() {
           </div>
         ) : (
           <div className="flex items-center space-x-2 pointer-events-none opacity-50 text-sm gap-1">
-            {/* Next to 正在生成 the number reads as elapsed time; on its own it needs a label */}
+            {/* Next to Generating the number reads as elapsed time; on its own it needs a label */}
             {elapsed !== null && (
-              <span className="tabular-nums">用时 {formatDuration(elapsed)}</span>
+              <span className="tabular-nums">Time {formatDuration(elapsed)}</span>
             )}
             {hasActiveConversation && !hideShortcutHints && (
               <>
@@ -144,7 +146,7 @@ export function AppStatusBar() {
                     shortcut={shortcuts.takeScreenshot.key}
                     className="inline-block scale-75 text-xs border border-current bg-transparent py-0 px-1"
                   />
-                  新开对话
+                  New
                 </span>
                 {canDismiss && (
                   <span>
@@ -152,7 +154,7 @@ export function AppStatusBar() {
                       shortcut="Esc"
                       className="inline-block scale-75 text-xs border border-current bg-transparent py-0 px-1"
                     />
-                    隐藏窗口
+                    Hide
                   </span>
                 )}
               </>
@@ -160,7 +162,32 @@ export function AppStatusBar() {
           </div>
         )}
       </div>
-      <div className="flex items-center space-x-4 select-none">
+      <div className="flex items-center space-x-2 select-none">
+        {isMobileStandalone && !isReceivingSolution && (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void window.api.triggerAction('takeScreenshot')}
+              className="h-7 px-2 text-xs"
+            >
+              <Camera className="w-3.5 h-3.5 mr-1" />
+              New
+            </Button>
+            {hasActiveConversation && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void window.api.triggerAction('appendScreenshot')}
+                className="h-7 px-2 text-xs"
+              >
+                <ImagePlus className="w-3.5 h-3.5 mr-1" />
+                Append
+              </Button>
+            )}
+          </>
+        )}
+        <AutoScrollControl />
         {/* Follow-up Question Button */}
         {hasActiveConversation && !isReceivingSolution && (
           <Button
@@ -171,41 +198,43 @@ export function AppStatusBar() {
             disabled={isReceivingSolution}
           >
             <MessageCircle className="w-4 h-4 mr-1" />
-            追问问题
+            Follow-up
           </Button>
         )}
         {/* Mouse Status Indicator */}
-        <div className="flex items-center">
-          {ignoreMouse ? (
-            <>
-              <PointerOff className="w-4 h-4 mr-2" />
-              <span className="text-xs">
-                取消鼠标透传
-                <ShortcutRenderer
-                  shortcut={shortcuts.ignoreOrEnableMouse.key}
-                  className="inline-block scale-75 text-xs border border-current bg-transparent py-0 px-1"
-                />
-              </span>
-            </>
-          ) : (
-            <Pointer className="w-4 h-4" />
-          )}
-        </div>
+        {!isMobileStandalone && (
+          <div className="flex items-center">
+            {ignoreMouse ? (
+              <>
+                <PointerOff className="w-4 h-4 mr-2" />
+                <span className="text-xs">
+                  Disable Click-through
+                  <ShortcutRenderer
+                    shortcut={shortcuts.ignoreOrEnableMouse.key}
+                    className="inline-block scale-75 text-xs border border-current bg-transparent py-0 px-1"
+                  />
+                </span>
+              </>
+            ) : (
+              <Pointer className="w-4 h-4" />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Follow-up Question Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogTitle className="sr-only">追问问题</DialogTitle>
+        <DialogTitle className="sr-only">Follow-up Question</DialogTitle>
         <DialogContent>
           <div className="py-4">
             <Textarea
-              placeholder="请输入追问内容，Enter 发送，Shift+Enter 换行"
+              placeholder="Ask a follow-up question (Enter to send, Shift+Enter for new line)"
               value={questionInput}
               className="min-h-24"
               onChange={(e) => setQuestionInput(e.target.value)}
               autoFocus
               onKeyDown={(e) => {
-                // As in the 框选 question box; the Enter that commits an input method's text is its own
+                // As in the snip question box; the Enter that commits an input method's text is its own
                 if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
                 e.preventDefault()
                 handleSubmitQuestion()
@@ -214,10 +243,10 @@ export function AppStatusBar() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={handleDialogClose}>
-              取消
+              Cancel
             </Button>
             <Button onClick={handleSubmitQuestion} disabled={!questionInput.trim()}>
-              发送
+              Send
             </Button>
           </DialogFooter>
         </DialogContent>

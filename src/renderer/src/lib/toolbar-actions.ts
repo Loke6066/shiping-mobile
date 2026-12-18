@@ -50,41 +50,41 @@ const DISPLAY: Record<
   ToolbarActionName,
   { Icon: LucideIcon; label: string | Record<AppMode, string> }
 > = {
-  takeScreenshot: { Icon: Camera, label: '截图解题（新开对话）' },
-  snipScreenshot: { Icon: SquareDashedMousePointer, label: '框选识别（只截这一次）' },
-  appendScreenshot: { Icon: ImagePlus, label: '追加截图' },
-  snipAppendScreenshot: { Icon: SquarePlus, label: '框选追加截图' },
-  pickCaptureRegion: { Icon: Crop, label: '设置截图区域' },
+  takeScreenshot: { Icon: Camera, label: 'Capture Screen (New Conversation)' },
+  snipScreenshot: { Icon: SquareDashedMousePointer, label: 'Snip Region (One-time)' },
+  appendScreenshot: { Icon: ImagePlus, label: 'Append Screenshot' },
+  snipAppendScreenshot: { Icon: SquarePlus, label: 'Snip & Append Screenshot' },
+  pickCaptureRegion: { Icon: Crop, label: 'Set Capture Region' },
   stopSolutionStream: {
     Icon: CircleStop,
-    label: { screenshot: '停止生成', conversation: '停止生成提示' }
+    label: { screenshot: 'Stop Generation', conversation: 'Stop Hints' }
   },
-  ignoreOrEnableMouse: { Icon: MousePointer2, label: '切换鼠标穿透' },
-  pageUp: { Icon: ChevronUp, label: '向上翻页' },
-  pageDown: { Icon: ChevronDown, label: '向下翻页' },
-  moveMainWindowUp: { Icon: ArrowUp, label: '向上移动窗口' },
-  moveMainWindowLeft: { Icon: ArrowLeft, label: '向左移动窗口' },
-  moveMainWindowDown: { Icon: ArrowDown, label: '向下移动窗口' },
-  moveMainWindowRight: { Icon: ArrowRight, label: '向右移动窗口' },
-  increaseOpacity: { Icon: Sun, label: '提高不透明度（更清晰）' },
-  decreaseOpacity: { Icon: SunDim, label: '提高透明度（更透明）' },
+  ignoreOrEnableMouse: { Icon: MousePointer2, label: 'Toggle Click-through' },
+  pageUp: { Icon: ChevronUp, label: 'Page Up' },
+  pageDown: { Icon: ChevronDown, label: 'Page Down' },
+  moveMainWindowUp: { Icon: ArrowUp, label: 'Move Window Up' },
+  moveMainWindowLeft: { Icon: ArrowLeft, label: 'Move Window Left' },
+  moveMainWindowDown: { Icon: ArrowDown, label: 'Move Window Down' },
+  moveMainWindowRight: { Icon: ArrowRight, label: 'Move Window Right' },
+  increaseOpacity: { Icon: Sun, label: 'Increase Opacity' },
+  decreaseOpacity: { Icon: SunDim, label: 'Decrease Opacity' },
   toggleTranscription: {
     Icon: Mic,
-    label: { screenshot: '开始/暂停语音转录', conversation: '开始/停止监听对方说话' }
+    label: { screenshot: 'Start / Stop Voice Transcription', conversation: 'Start / Stop Listening' }
   },
-  clearTranscription: { Icon: Eraser, label: '清除转录文本（不发给 AI）' },
-  cycleScene: { Icon: Layers, label: '切换到下一个提示词场景' },
-  generateHint: { Icon: Lightbulb, label: '立即出提示（没有新内容时换个说法重出）' },
-  toggleHintMode: { Icon: Zap, label: '切换自动/手动出提示' },
+  clearTranscription: { Icon: Eraser, label: 'Clear Transcript (Not Sent to AI)' },
+  cycleScene: { Icon: Layers, label: 'Next Prompt Scene' },
+  generateHint: { Icon: Lightbulb, label: 'Generate Hint Now (or Rewrite Latest)' },
+  toggleHintMode: { Icon: Zap, label: 'Toggle Auto / Manual Hints' },
   switchMode: {
     Icon: ArrowLeftRight,
-    label: { screenshot: '切换到对话模式', conversation: '切换到截图模式' }
+    label: { screenshot: 'Switch to Live Mode', conversation: 'Switch to Screenshot Mode' }
   },
   toggleMiniBar: {
     Icon: Minimize2,
     label: {
-      screenshot: '收起为极简悬浮条（解答看手机）',
-      conversation: '收起为极简悬浮条（提示看手机）'
+      screenshot: 'Collapse to Mini Bar (View Answers on Phone)',
+      conversation: 'Collapse to Mini Bar (View Hints on Phone)'
     }
   }
 }
@@ -117,10 +117,10 @@ export function shownToolbarActions(
 
 /** Where the 极简悬浮条 says more than the toolbar's button does */
 const MINI_BAR_DISPLAY: Partial<Record<ToolbarActionName, { Icon?: LucideIcon; label: string }>> = {
-  pageUp: { label: '向上翻页（手机同步翻页）' },
-  pageDown: { label: '向下翻页（手机同步翻页）' },
-  toggleTranscription: { label: '开始/停止监听对方说话（监听中右上角有小圆点，停止时图标带斜线）' },
-  toggleMiniBar: { Icon: Maximize2, label: '展开完整窗口' }
+  pageUp: { label: 'Page Up (Syncs Phone)' },
+  pageDown: { label: 'Page Down (Syncs Phone)' },
+  toggleTranscription: { label: 'Start / Stop Listening (Dot = Listening, Slash = Stopped)' },
+  toggleMiniBar: { Icon: Maximize2, label: 'Expand Full Window' }
 }
 
 function buildMiniBarActions(mode: AppMode): ToolbarAction[] {

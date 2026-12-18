@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { useSettingsStore } from '@/lib/store/settings'
 
 /** Shown for a profile whose name was cleared, until the field loses focus */
-const UNNAMED = '未命名配置'
+const UNNAMED = 'Unnamed Profile'
 
 /**
  * The saved AI endpoints as a row of chips, the same pattern as 使用场景: click
@@ -47,13 +47,13 @@ export function ApiProfiles({ children }: { children: ReactNode }) {
     Math.min(activeIndex, apiProfiles.length - 2)
   ]
   const usedBy = [
-    screenshotProfileId === activeProfileId && '截图模式',
-    conversationProfileId === activeProfileId && '对话模式'
+    screenshotProfileId === activeProfileId && 'Screenshot Mode',
+    conversationProfileId === activeProfileId && 'Live Mode'
   ].filter(Boolean)
 
   const handleAdd = () => {
     const trimmed = newName.trim()
-    addProfile(trimmed || `配置${apiProfiles.length + 1}`, copyActive)
+    addProfile(trimmed || `Profile ${apiProfiles.length + 1}`, copyActive)
     setNewName('')
     setCopyActive(false)
     setAddOpen(false)
@@ -74,8 +74,8 @@ export function ApiProfiles({ children }: { children: ReactNode }) {
             onClick={() => setActiveProfile(profile.id)}
           >
             {profile.name.trim() || UNNAMED}
-            {profile.id === screenshotProfileId && <ModeTag>截图</ModeTag>}
-            {profile.id === conversationProfileId && <ModeTag>对话</ModeTag>}
+            {profile.id === screenshotProfileId && <ModeTag>Screen</ModeTag>}
+            {profile.id === conversationProfileId && <ModeTag>Live</ModeTag>}
           </button>
         ))}
         <button
@@ -83,7 +83,7 @@ export function ApiProfiles({ children }: { children: ReactNode }) {
           onClick={() => setAddOpen(true)}
         >
           <Plus className="h-3.5 w-3.5" />
-          新增配置
+          New Profile
         </button>
       </div>
 
@@ -101,7 +101,7 @@ export function ApiProfiles({ children }: { children: ReactNode }) {
               onClick={() => setDeleteOpen(true)}
             >
               <Trash2 className="h-3 w-3" />
-              删除此配置
+              Delete Profile
             </button>
           </div>
         )}
@@ -110,16 +110,16 @@ export function ApiProfiles({ children }: { children: ReactNode }) {
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>新增配置</DialogTitle>
+            <DialogTitle>New Profile</DialogTitle>
             <DialogDescription>
-              每个配置单独保存 API
-              地址、密钥、请求头、模型和思考开关；截图模式和对话模式各选一个来用，也可用快捷键切换
+              Each profile stores its own Base URL, API key, headers, model, and thinking settings;
+              Screenshot Mode and Live Mode can each pick one.
             </DialogDescription>
           </DialogHeader>
           <Input
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="如「DeepSeek 主力」，留空则自动命名"
+            placeholder='e.g. "Groq Vision", leave blank to auto-name'
             autoFocus
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -133,13 +133,13 @@ export function ApiProfiles({ children }: { children: ReactNode }) {
               checked={copyActive}
               onCheckedChange={(checked) => setCopyActive(checked === true)}
             />
-            <span className="min-w-0 truncate">复制「{activeName}」的设置</span>
+            <span className="min-w-0 truncate">Copy settings from &ldquo;{activeName}&rdquo;</span>
           </label>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddOpen(false)}>
-              取消
+              Cancel
             </Button>
-            <Button onClick={handleAdd}>创建</Button>
+            <Button onClick={handleAdd}>Create</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -147,17 +147,18 @@ export function ApiProfiles({ children }: { children: ReactNode }) {
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>删除配置</DialogTitle>
+            <DialogTitle>Delete Profile</DialogTitle>
             <DialogDescription>
-              确定删除配置「{activeName}」吗？其中的 API Key 等设置将一并删除，且无法恢复。
+              Delete &ldquo;{activeName}&rdquo;? Its API key and settings will be removed
+              permanently.
               {usedBy.length > 0 &&
                 successor &&
-                `${usedBy.join('和')}正在使用它，删除后改用「${successor.name.trim() || UNNAMED}」。`}
+                ` Currently used by ${usedBy.join(' and ')}; will switch to "${successor.name.trim() || UNNAMED}".`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>
-              取消
+              Cancel
             </Button>
             <Button
               variant="destructive"
@@ -166,7 +167,7 @@ export function ApiProfiles({ children }: { children: ReactNode }) {
                 setDeleteOpen(false)
               }}
             >
-              删除
+              Delete
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -187,10 +188,10 @@ function ProfileUsageField() {
   if (!profile) return null
 
   const modes = [
-    { mode: 'screenshot' as const, label: '截图模式', inUse: screenshotProfileId === profile.id },
+    { mode: 'screenshot' as const, label: 'Screen', inUse: screenshotProfileId === profile.id },
     {
       mode: 'conversation' as const,
-      label: '对话模式',
+      label: 'Live',
       inUse: conversationProfileId === profile.id
     }
   ]
@@ -198,9 +199,9 @@ function ProfileUsageField() {
   return (
     <div className="flex items-center justify-between gap-4">
       <label className="text-sm font-medium">
-        用于
+        Assign To
         <span className="ml-2 text-xs font-light">
-          点击让该模式改用这个配置；截图模式需要能识图的模型，对话模式适合关闭思考的快模型
+          Screenshot Mode requires a vision model; Live Mode works great with fast text models
         </span>
       </label>
       <div className="flex w-60 shrink-0 gap-2">
@@ -220,7 +221,7 @@ function ProfileUsageField() {
               )}
               onClick={() => setModeProfile(mode, profile.id)}
             >
-              {inUse ? `${label}使用中` : noImages ? '不支持识图' : `用于${label}`}
+              {inUse ? `${label} (Active)` : noImages ? 'No Vision' : `Use for ${label}`}
             </button>
           )
         })}
@@ -239,8 +240,8 @@ function ProfileNameField() {
   return (
     <div className="flex items-center justify-between">
       <label className="text-sm font-medium">
-        配置名称
-        <span className="ml-2 text-xs font-light">用快捷键切换配置时会提示这个名称</span>
+        Profile Name
+        <span className="ml-2 text-xs font-light">Shown when switching profiles via shortcut</span>
       </label>
       <input
         value={profile.name}
@@ -249,11 +250,11 @@ function ProfileNameField() {
         onBlur={() => {
           const trimmed = profile.name.trim()
           if (trimmed !== profile.name || !trimmed) {
-            renameProfile(profile.id, trimmed || `配置${index + 1}`)
+            renameProfile(profile.id, trimmed || `Profile ${index + 1}`)
           }
         }}
         className="w-60 px-3 py-2 border border-gray-300 rounded-md bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        placeholder="如「DeepSeek 主力」"
+        placeholder='e.g. "Groq Primary"'
         maxLength={30}
       />
     </div>
@@ -308,11 +309,11 @@ function SaveStatus() {
   return (
     <span className="ml-auto flex items-center gap-1 text-xs font-normal">
       {state === 'saving' ? (
-        <span className="text-gray-500">保存中…</span>
+        <span className="text-gray-500">Saving...</span>
       ) : (
         <span className="flex items-center gap-1 text-green-700">
           <Check className="h-3.5 w-3.5" />
-          已保存
+          Saved
         </span>
       )}
     </span>

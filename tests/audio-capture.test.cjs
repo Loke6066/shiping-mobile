@@ -170,21 +170,21 @@ test('the same explicitly selected device cannot be both speakers', async () => 
     audioInputDeviceId: 'virtual-cable',
     conversationMicrophoneDeviceId: 'virtual-cable'
   })
-  await assert.rejects(h.api.startAudioCapture({ mode: 'dual' }), /同一/)
+  await assert.rejects(h.api.startAudioCapture({ mode: 'dual' }), /same device/i)
   assert.equal(h.requests.length, 0)
 })
 test('microphone permission guidance does not point to screen recording', () => {
   const h = harness()
   const error = new Error('mic denied')
   error.source = 'microphone'
-  const message = h.api.describeCaptureError('启动失败', error)
-  assert.match(message, /麦克风/)
-  assert.doesNotMatch(message, /屏幕/)
+  const message = h.api.describeCaptureError('Failed to start', error)
+  assert.match(message, /microphone/i)
+  assert.doesNotMatch(message, /screen/i)
 })
 
 test('default microphone resolving to the selected interviewer device is rejected and both streams close', async () => {
   const h = harness(false, { audioInputDeviceId: 'virtual-cable' }, () => 'same-device')
-  await assert.rejects(h.api.startAudioCapture({ mode: 'dual' }), /同一/)
+  await assert.rejects(h.api.startAudioCapture({ mode: 'dual' }), /same device/i)
   assert(h.streams.every((s) => s.getTracks()[0].stopped))
 })
 
@@ -199,7 +199,7 @@ test('a capture permission result arriving after stop is released without starti
   const starting = h.api.startAudioCapture()
   h.api.stopAudioCapture()
   resolve(await original())
-  await assert.rejects(starting, /取消/)
+  await assert.rejects(starting, /canceled/i)
   assert(h.streams.every((s) => s.getTracks()[0].stopped))
   assert.equal(h.processors.length, 0)
 })
@@ -207,7 +207,7 @@ test('a capture permission result arriving after stop is released without starti
 test('selected interviewer input denied by getUserMedia points to microphone permissions', async () => {
   const h = harness(true, { audioInputDeviceId: 'denied-input' })
   await assert.rejects(h.api.startAudioCapture({ mode: 'system' }), (error) => {
-    assert.match(h.api.describeCaptureError('录音失败', error), /麦克风/)
+    assert.match(h.api.describeCaptureError('Audio capture failed', error), /microphone/i)
     return true
   })
 })

@@ -2,10 +2,19 @@ import './assets/main.css'
 
 import { StrictMode, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
+import { createStandaloneMobileApi, isMobileStandaloneEnv } from './lib/mobile-standalone-api'
 import App from './App'
 import { MiniBar } from './coder/MiniBar'
 import { useSettingsStore } from './lib/store/settings'
 import { applyTheme } from './lib/theme'
+
+// When running outside Electron (e.g. Capacitor Android APK), install the standalone
+// mobile backend so all Live Hints, Groq Whisper, Screen Q&A & Knowledge Base work natively.
+if (typeof window !== 'undefined' && !window.api && isMobileStandaloneEnv()) {
+  document.documentElement.dataset.mobileStandalone = 'true'
+  ;(window as unknown as { api: ReturnType<typeof createStandaloneMobileApi> }).api =
+    createStandaloneMobileApi()
+}
 
 // Paint before the first render: zustand rehydrates from localStorage
 // synchronously, so the persisted theme is available here (no dark flash).

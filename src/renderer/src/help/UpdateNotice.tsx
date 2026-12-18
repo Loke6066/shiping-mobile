@@ -12,19 +12,19 @@ export function UpdateNotice() {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-emerald-600/50 bg-emerald-600/10 p-4">
       <div className="min-w-0 flex-1 space-y-1">
         <h3 className="font-semibold">
-          发现新版本 v{update.version}
+          Update available: v{update.version}
           <a
             href={update.url}
             target="_blank"
             rel="noreferrer"
             className="ml-2 text-sm font-normal text-blue-600 hover:underline"
           >
-            查看更新内容
+            Release Notes
           </a>
         </h3>
         <p className="text-sm break-words text-gray-700">{describe(update)}</p>
         <p className="text-sm break-words text-amber-900">
-          新版本可能改变隐身效果，升级后需要依赖隐身模式时，请先重新实际测试一遍。
+          Updates may affect Stealth Mode behavior. Re-test screen sharing after upgrading.
         </p>
       </div>
       <UpdateAction update={update} />
@@ -34,17 +34,17 @@ export function UpdateNotice() {
 
 function describe(update: AvailableUpdate): string {
   if (!update.installable) {
-    return '到发布页下载 dmg，把应用拖入「应用程序」替换旧版即可，设置和资料都会保留。替换后如果截图或语音不能用，到「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里删掉本应用，再重新添加。'
+    return 'Download the dmg from the releases page and drag it into Applications to replace the old version. Your settings and knowledge base are preserved.'
   }
   switch (update.phase) {
     case 'available':
-      return '下载完成后重启即可安装，设置和资料都会保留。'
+      return 'Restart after downloading to install. Settings and data will be kept.'
     case 'downloading':
-      return `正在下载… ${update.percent ?? 0}%`
+      return `Downloading... ${update.percent ?? 0}%`
     case 'downloaded':
-      return '已下载完成，重启后安装；也可以稍后再装，退出应用时会自动安装。'
+      return 'Download complete. Restart to install, or install automatically on exit.'
     case 'failed':
-      return `下载失败：${update.error ?? '未知错误'}。可以重试，或到发布页手动下载安装包。`
+      return `Download failed: ${update.error ?? 'Unknown error'}. Try again or download manually from the releases page.`
   }
 }
 
@@ -54,7 +54,7 @@ function UpdateAction({ update }: { update: AvailableUpdate }) {
       <Button asChild size="sm">
         <a href={update.url} target="_blank" rel="noreferrer">
           <ExternalLink />
-          前往下载
+          Download
         </a>
       </Button>
     )
@@ -64,28 +64,28 @@ function UpdateAction({ update }: { update: AvailableUpdate }) {
       return (
         <Button size="sm" onClick={() => window.api.downloadUpdate()}>
           <Download />
-          下载更新
+          Download Update
         </Button>
       )
     case 'downloading':
       return (
         <Button size="sm" disabled>
           <LoaderCircle className="animate-spin" />
-          下载中
+          Downloading
         </Button>
       )
     case 'downloaded':
       return (
         <Button size="sm" onClick={() => window.api.installUpdate()}>
           <RotateCw />
-          重启并安装
+          Restart & Install
         </Button>
       )
     case 'failed':
       return (
         <Button size="sm" onClick={() => window.api.downloadUpdate()}>
           <Download />
-          重试
+          Retry
         </Button>
       )
   }

@@ -16,8 +16,8 @@ type DisplayOption = Awaited<ReturnType<Window['api']['getDisplays']>>[number]
 /** e.g. `屏幕 1 · 主屏 · 2560×1440 · DELL U2720Q` */
 function describeDisplay(display: DisplayOption, index: number): string {
   return [
-    `屏幕 ${index + 1}`,
-    display.primary && '主屏',
+    `Display ${index + 1}`,
+    display.primary && 'Primary',
     `${display.width}×${display.height}`,
     display.label
   ]
@@ -71,15 +71,15 @@ export function CaptureTargetFields() {
     <>
       <div className="flex items-center justify-between">
         <label className="text-sm font-medium">
-          截图屏幕
+          Capture Screen
           <span className="ml-2 text-xs font-light">
             {regionActive
-              ? '已框选截图区域，固定截取区域所在的屏幕'
+              ? 'Locked to the selected region display'
               : followsCursor
-                ? '多显示器时截取鼠标所在的屏幕；用悬浮工具条截图时鼠标在工具条上，可改为固定屏幕'
+                ? 'Captures the screen under your mouse cursor by default'
                 : screenGone
-                  ? '所选屏幕当前未连接，暂时截取鼠标所在的屏幕，接回后自动恢复'
-                  : '无论鼠标在哪块屏幕，都截取这块屏幕；屏幕按从左到右编号'}
+                  ? 'Selected display is disconnected; temporarily following cursor until reconnected'
+                  : 'Always captures this display regardless of cursor position'}
           </span>
         </label>
         <Select
@@ -92,28 +92,28 @@ export function CaptureTargetFields() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={CAPTURE_SCREEN_CURSOR}>跟随鼠标（默认）</SelectItem>
+            <SelectItem value={CAPTURE_SCREEN_CURSOR}>Follow Mouse (Default)</SelectItem>
             {displays.map((display, index) => (
               <SelectItem key={display.id} value={display.id}>
                 {describeDisplay(display, index)}
               </SelectItem>
             ))}
-            {screenGone && <SelectItem value={captureScreen}>未连接的屏幕</SelectItem>}
+            {screenGone && <SelectItem value={captureScreen}>Disconnected Display</SelectItem>}
           </SelectContent>
         </Select>
       </div>
 
       <div className="flex items-center justify-between">
         <label className="text-sm font-medium">
-          截图区域
+          Capture Region
           <span className="ml-2 text-xs font-light">
             {!captureRegion
-              ? '默认截取整个屏幕；框选后只截这块区域，AI 看得更准，响应也更快'
+              ? 'Captures the full screen by default; select a region for faster, more accurate analysis'
               : regionGone
-                ? '区域所在的屏幕当前未连接，暂时截取整个屏幕，接回后自动恢复'
+                ? 'Region display is disconnected; temporarily capturing full screen'
                 : regionSize
-                  ? `只截取屏幕 ${regionIndex + 1} 上 ${regionSize.width}×${regionSize.height} 的区域；题目位置变了记得重新框选`
-                  : '只截取框选的区域'}
+                  ? `Crops to ${regionSize.width}×${regionSize.height} on Display ${regionIndex + 1}`
+                  : 'Crops to the selected region'}
           </span>
         </label>
         <div className="flex w-60 gap-2">
@@ -124,7 +124,7 @@ export function CaptureTargetFields() {
             onClick={() => void pickRegion()}
           >
             <Crop />
-            {picking ? '框选中…' : captureRegion ? '重新框选' : '框选区域'}
+            {picking ? 'Selecting...' : captureRegion ? 'Reselect' : 'Select Region'}
           </Button>
           {captureRegion && (
             <Button
@@ -132,7 +132,7 @@ export function CaptureTargetFields() {
               className="flex-1 bg-white"
               onClick={() => updateSetting('captureRegion', null)}
             >
-              恢复整屏
+              Full Screen
             </Button>
           )}
         </div>

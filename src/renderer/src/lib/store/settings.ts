@@ -9,6 +9,7 @@ import behavioralInterviewPrompt from './prompts/behavioral-interview.md?raw'
 import englishInterviewPrompt from './prompts/english-interview.md?raw'
 import { DEFAULT_THEME, type Theme } from '../theme'
 import {
+  findProvider,
   knownVision,
   normalizeBaseURL,
   resolveLinkedModel,
@@ -71,45 +72,45 @@ export function sceneMode(scene: PromptScene): AppMode {
 const createPresetScenes = (): PromptScene[] => [
   {
     id: 'general-qa',
-    name: '通用问答',
+    name: 'General Q&A',
     prompt: PRESET_SCENE_PROMPTS['general-qa'],
     isPreset: true
   },
   {
     id: CODING_SCENE_ID,
-    name: '解算法题',
+    name: 'Algorithm Coding',
     prompt: PRESET_SCENE_PROMPTS[CODING_SCENE_ID],
     isPreset: true
   },
   {
     id: 'english-exam',
-    name: '英语考试',
+    name: 'English Exam',
     prompt: PRESET_SCENE_PROMPTS['english-exam'],
     isPreset: true
   },
   {
     id: 'aptitude-test',
-    name: '能力测评',
+    name: 'Aptitude Test',
     prompt: PRESET_SCENE_PROMPTS['aptitude-test'],
     isPreset: true
   },
   {
     id: 'tech-interview',
-    name: '技术面试',
+    name: 'Technical Interview',
     prompt: PRESET_SCENE_PROMPTS['tech-interview'],
     isPreset: true,
     mode: 'conversation'
   },
   {
     id: 'behavioral-interview',
-    name: '行为面试',
+    name: 'Behavioral Interview',
     prompt: PRESET_SCENE_PROMPTS['behavioral-interview'],
     isPreset: true,
     mode: 'conversation'
   },
   {
     id: 'english-interview',
-    name: '英文面试',
+    name: 'English Interview',
     prompt: PRESET_SCENE_PROMPTS['english-interview'],
     isPreset: true,
     mode: 'conversation'
@@ -130,7 +131,7 @@ function assembleScenes(saved: PromptScene[], removed: string[]): PromptScene[] 
         // An emptied prompt stays empty; a restored preset is not in `saved`, so
         // it gets its default back. Its mode always comes from the table, never
         // from the saved copy
-        return kept ? { ...kept, mode: p.mode } : p
+        return kept ? { ...kept, name: p.name, mode: p.mode } : p
       }),
     ...saved.filter((s) => !s.isPreset)
   ]
@@ -275,6 +276,10 @@ interface Settings {
   customModelsByBaseURL: Record<string, string[]>
   /** Last model used with each normalized API Base URL, restored when switching back */
   modelByBaseURL: Record<string, string>
+  /** Last API key used with each normalized API Base URL, restored when switching providers */
+  apiKeyByBaseURL: Record<string, string>
+  /** Provider API keys seeded from main .env (Groq / OpenAI) */
+  envProviderKeys: { groq: string; openai: string }
   /** 截图模式's system prompt, derived from `activeSceneId` */
   customPrompt: string
   /** 对话模式's system prompt, derived from `conversationSceneId` */
@@ -358,6 +363,24 @@ interface Settings {
   conversationMicrophoneDeviceId: string
   /** 对话模式: silence (ms) after which the recogniser ends a sentence; shorter hints sooner */
   conversationSilenceMs: number
+  /** 对话模式: extra wait (ms) when a finished sentence is a setup statement without question intent */
+  conversationSmartDebounceMs: number
+  /** 对话模式: merge window (ms) to abort & combine a 2-part question into one fresh call */
+  conversationMergeWindowMs: number
+  /** 对话模式: cooldown (ms) after an auto hint triggers during which follow-up speech is ignored */
+  conversationAutoCooldownMs: number
+  /** 对话模式: ignore short non-question remarks while reading an active answer card */
+  conversationAutoLockReading: boolean
+  /** 对话模式: highlight/dim already-read lines in teleprompter focus mode */
+  teleprompterMode: boolean
+  /** Auto-scroll speed multiplier (0.2x .. 1x) when Auto Scroll is enabled */
+  autoScrollSpeed: number
+  /** Candidate resume / project experience injected into interview prompts */
+  candidateResume: string
+  /** Optional target Job Description injected into interview prompts */
+  jobDescription: string
+  /** Comma-separated domain terms (T-codes, APIs, tools) for STT & LLM */
+  domainKeywords: string
   /** 对话模式: a finished sentence shorter than this (punctuation aside) triggers no automatic hint */
   conversationMinChars: number
   /** 对话模式: hide the transcript column to give the hints the whole window */
@@ -373,12 +396,15 @@ export interface ModelSwitch {
   from: string
   to: string
   reason: ModelSwitchReason
+  keySwitched?: boolean
 }
 
 interface SettingsStore extends Settings {
   updateSetting: <K extends keyof Settings>(key: K, value: Settings[K]) => void
   /** Change the API Base URL and carry the model over to the new platform's spelling */
   setApiBaseURL: (url: string) => ModelSwitch | null
+  /** Sync Groq / OpenAI API keys from main .env and seed missing profiles */
+  syncEnvProviderKeys: (keys: { groq: string; openai: string }) => void
   /** Change the model, remembering it for the current API Base URL */
   setModel: (model: string) => void
   /** Switch to another saved profile, carrying the live fields with it */
@@ -449,6 +475,8 @@ const defaultSettings: Settings = {
   customModels: [],
   customModelsByBaseURL: {},
   modelByBaseURL: {},
+  apiKeyByBaseURL: {},
+  envProviderKeys: { groq: '', openai: '' },
   // Filled in on rehydrate: each mode starts on its first scene
   customPrompt: '',
   conversationPrompt: '',
@@ -496,10 +524,19 @@ const defaultSettings: Settings = {
   audioOutputDeviceId: '',
 
   lastMode: 'screenshot',
-  conversationHintMode: 'auto',
+  conversationHintMode: 'manual',
   conversationAudioMode: 'system',
   conversationMicrophoneDeviceId: '',
   conversationSilenceMs: 800,
+  conversationSmartDebounceMs: 1900,
+  conversationMergeWindowMs: 3500,
+  conversationAutoCooldownMs: 4000,
+  conversationAutoLockReading: false,
+  teleprompterMode: false,
+  autoScrollSpeed: 0.2,
+  candidateResume: '',
+  jobDescription: '',
+  domainKeywords: '',
   conversationMinChars: 4,
   conversationTranscriptHidden: false,
   conversationAutoSave: false,
@@ -528,6 +565,9 @@ export const useSettingsStore = create<SettingsStore>()(
         }
         const modelByBaseURL = { ...state.modelByBaseURL }
         if (state.model) modelByBaseURL[from] = state.model
+        const apiKeyByBaseURL = { ...state.apiKeyByBaseURL }
+        if (state.apiKey.trim()) apiKeyByBaseURL[from] = state.apiKey
+
         const linked = resolveLinkedModel({
           model: state.model,
           baseURL: to,
@@ -536,18 +576,112 @@ export const useSettingsStore = create<SettingsStore>()(
         })
         const model = linked?.model ?? state.model
         if (model) modelByBaseURL[to] = model
+
+        const targetProvider = findProvider(to)
+        const envKey =
+          targetProvider?.id === 'groq'
+            ? state.envProviderKeys.groq
+            : targetProvider?.id === 'openai'
+              ? state.envProviderKeys.openai
+              : ''
+        const profileKey = targetProvider
+          ? state.apiProfiles.find(
+              (p) => findProvider(p.apiBaseURL)?.id === targetProvider.id && p.apiKey.trim()
+            )?.apiKey
+          : ''
+        const candidateKey =
+          apiKeyByBaseURL[to] ||
+          (to === '' ? apiKeyByBaseURL['https://api.openai.com/v1'] : '') ||
+          profileKey ||
+          envKey
+        const nextApiKey = candidateKey || state.apiKey
+        const keySwitched = nextApiKey !== state.apiKey
+
         set({
           apiBaseURL: url,
+          apiKey: nextApiKey,
           model,
           modelByBaseURL,
+          apiKeyByBaseURL,
+          hasConfiguredApi: state.hasConfiguredApi || !!nextApiKey.trim(),
           apiProfiles: patchActiveProfile(state.apiProfiles, state.activeProfileId, {
             apiBaseURL: url,
+            apiKey: nextApiKey,
             model
           })
         })
         return linked && linked.model !== state.model
-          ? { from: state.model, to: linked.model, reason: linked.reason }
+          ? { from: state.model, to: linked.model, reason: linked.reason, keySwitched }
           : null
+      },
+      syncEnvProviderKeys: (keys) => {
+        set((state) => {
+          const groqKey = keys.groq?.trim() || ''
+          const openaiKey = keys.openai?.trim() || ''
+          const apiKeyByBaseURL = { ...state.apiKeyByBaseURL }
+          if (groqKey && !apiKeyByBaseURL['https://api.groq.com/openai/v1']) {
+            apiKeyByBaseURL['https://api.groq.com/openai/v1'] = groqKey
+          }
+          if (openaiKey && !apiKeyByBaseURL['https://api.openai.com/v1']) {
+            apiKeyByBaseURL['https://api.openai.com/v1'] = openaiKey
+          }
+          if (openaiKey && !apiKeyByBaseURL['']) {
+            apiKeyByBaseURL[''] = openaiKey
+          }
+
+          const deprecatedGroq = new Set([
+            'meta-llama/llama-4-scout-17b-16e-instruct',
+            'meta-llama/llama-4-maverick-17b-128e-instruct'
+          ])
+          let apiProfiles = state.apiProfiles.map((p) => {
+            if (findProvider(p.apiBaseURL)?.id === 'groq' && deprecatedGroq.has(p.model)) {
+              return { ...p, model: 'qwen/qwen3.8-27b', vision: true }
+            }
+            return p
+          })
+
+          if (groqKey && !apiProfiles.some((p) => findProvider(p.apiBaseURL)?.id === 'groq')) {
+            apiProfiles = [
+              ...apiProfiles,
+              createProfile({
+                name: 'Groq',
+                apiBaseURL: 'https://api.groq.com/openai/v1',
+                apiKey: groqKey,
+                model: 'qwen/qwen3.8-27b'
+              })
+            ]
+          }
+
+          if (openaiKey) {
+            const existingOpenAi = apiProfiles.find(
+              (p) => findProvider(p.apiBaseURL)?.id === 'openai' && p.apiBaseURL.trim() !== ''
+            )
+            if (!existingOpenAi) {
+              apiProfiles = [
+                ...apiProfiles,
+                createProfile({
+                  name: 'OpenAI (GPT)',
+                  apiBaseURL: 'https://api.openai.com/v1',
+                  apiKey: openaiKey,
+                  model: 'gpt-6.2-sol',
+                  reasoningEffort: 'medium'
+                })
+              ]
+            } else if (!existingOpenAi.apiKey.trim()) {
+              apiProfiles = patchProfile(apiProfiles, existingOpenAi.id, { apiKey: openaiKey })
+            }
+          }
+
+          const active = apiProfiles.find((p) => p.id === state.activeProfileId)
+          return {
+            envProviderKeys: { groq: groqKey, openai: openaiKey },
+            apiKeyByBaseURL,
+            apiProfiles,
+            hasConfiguredApi: state.hasConfiguredApi || !!groqKey || !!openaiKey,
+            ...(active && active.model !== state.model ? { model: active.model } : {}),
+            ...(active && active.apiKey !== state.apiKey ? { apiKey: active.apiKey } : {})
+          }
+        })
       },
       setModel: (model) => {
         set((state) => {
@@ -701,8 +835,14 @@ export const useSettingsStore = create<SettingsStore>()(
           const configured =
             state.hasConfiguredApi ||
             (typeof patch.apiKey === 'string' && patch.apiKey.trim() !== '')
+          const baseKey = normalizeBaseURL(patch.apiBaseURL ?? state.apiBaseURL)
+          const apiKeyByBaseURL =
+            patch.apiKey !== undefined && patch.apiKey.trim()
+              ? { ...state.apiKeyByBaseURL, [baseKey]: patch.apiKey }
+              : state.apiKeyByBaseURL
           return {
             ...patch,
+            apiKeyByBaseURL,
             hasConfiguredApi: configured,
             apiProfiles: patchActiveProfile(state.apiProfiles, state.activeProfileId, patch)
           }
@@ -845,11 +985,14 @@ export const useSettingsStore = create<SettingsStore>()(
     {
       // From before the rename to 识屏; a new key would lose everyone's settings
       name: 'interview-coder-settings',
-      version: 8,
+      version: 9,
       migrate: (persisted, version) => {
         const state = persisted as Partial<Settings>
         // Drop the legacy codeLanguage field (language now lives in the prompt text)
         delete (state as Record<string, unknown>).codeLanguage
+        if (version < 9) {
+          state.conversationHintMode = 'manual'
+        }
         if (version < 8) {
           // Hover-delay options are now 0.5s / 1s / 2s; snap the retired ones
           // so the Select still matches an item
@@ -864,7 +1007,7 @@ export const useSettingsStore = create<SettingsStore>()(
           const legacyPrompt = (state.customPrompt ?? '').trim()
           if (legacyPrompt) {
             const id = `custom-${Date.now()}`
-            scenes.push({ id, name: '自定义场景', prompt: legacyPrompt, isPreset: false })
+            scenes.push({ id, name: 'Custom Scene', prompt: legacyPrompt, isPreset: false })
             activeSceneId = id
           }
           return { ...state, scenes, activeSceneId }
@@ -880,6 +1023,15 @@ export const useSettingsStore = create<SettingsStore>()(
         }
         state.externalKnowledge = normalizeExternalKnowledge(state.externalKnowledge)
         state.toolbarButtons = normalizeToolbarButtons(state.toolbarButtons)
+        const validScrollSpeeds = [0.2, 0.4, 0.6, 0.8, 1]
+        if (!validScrollSpeeds.includes(state.autoScrollSpeed)) {
+          const raw = Number(state.autoScrollSpeed)
+          state.autoScrollSpeed = Number.isFinite(raw)
+            ? validScrollSpeeds.reduce((best, s) =>
+                Math.abs(s - raw) < Math.abs(best - raw) ? s : best
+              )
+            : 0.2
+        }
         // Rebuild the presets on every load, so ones added in a later version
         // show up for existing users; the ones the user deleted stay out
         const persistedScenes = Array.isArray(state.scenes) ? state.scenes : []
@@ -944,7 +1096,7 @@ function reconcileApiProfiles(state: Settings): ApiProfile[] {
   if (profiles.length === 0) {
     const seeded: ApiProfile = {
       id: state.activeProfileId || 'profile-default',
-      name: '配置1',
+      name: 'Profile 1',
       apiBaseURL: state.apiBaseURL ?? '',
       apiKey: state.apiKey ?? '',
       apiHeaders: state.apiHeaders ?? '',

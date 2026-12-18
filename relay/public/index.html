@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -8,20 +8,24 @@
     <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>识屏</title>
+    <title>Shiping</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <header id="topbar">
       <nav class="segmented" role="tablist">
         <button role="tab" data-tab="screenshot" class="active">
-          截图解答<i class="unseen"></i>
+          Screen Q&amp;A<i class="unseen"></i>
         </button>
-        <button role="tab" data-tab="conversation">对话提示<i class="unseen"></i></button>
+        <button role="tab" data-tab="conversation">Live Hints<i class="unseen"></i></button>
       </nav>
       <div class="tools">
-        <button id="awake" class="icon-button" aria-label="屏幕常亮" aria-pressed="false">
+        <span id="scene-badge" class="scene-badge" hidden></span>
+        <button id="awake" class="icon-button" aria-label="Keep Screen On" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="4" />
             <path
@@ -29,13 +33,26 @@
             />
           </svg>
         </button>
-        <button id="font-size" class="icon-button" aria-label="字号">
+        <button id="theme-toggle" class="icon-button" aria-label="Toggle Theme" title="Theme">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
+        <button id="font-size" class="icon-button" aria-label="Font Size">
           <span class="small">A</span><span>A</span>
         </button>
-        <span id="status" class="status connecting"><i></i><span>连接中</span></span>
+        <span id="status" class="status connecting"><i></i><span>Connecting</span></span>
       </div>
     </header>
     <div id="banner" hidden></div>
+
+    <div id="token-box" class="token-box" hidden>
+      <p id="token-message">Paste the Mobile Sync link or token from Desktop Settings.</p>
+      <div class="token-row">
+        <input id="token-input" type="text" placeholder="Paste http://.../#t=... or token" autocomplete="off" />
+        <button id="token-save" type="button">Connect</button>
+      </div>
+    </div>
 
     <main>
       <section id="screenshot">
@@ -43,10 +60,79 @@
         <div id="answer-error" class="error-box" hidden></div>
         <article id="answer" class="markdown"></article>
       </section>
-      <section id="conversation" hidden>
-        <div id="listen-meta" class="chips"></div>
-        <div id="listen-error" class="error-box" hidden></div>
-        <div id="hints"></div>
+
+      <section id="conversation" class="conversation-shell" hidden>
+        <div id="speaker-panel" class="speaker-panel">
+          <div class="speaker-head">
+            <span class="speaker-title">
+              <i id="speaker-dot" class="speaker-dot"></i>
+              <span>Speaker</span>
+            </span>
+            <button id="speaker-hide" type="button" class="mini-btn" aria-label="Hide Speaker">
+              Hide
+            </button>
+          </div>
+          <div id="speaker-body" class="speaker-body"></div>
+        </div>
+
+        <div id="hints-toolbar" class="hints-toolbar">
+          <button id="speaker-show" type="button" class="mini-btn" hidden>Show Speaker</button>
+          <span class="toolbar-label">Hints</span>
+          <button id="teleprompter-toggle" type="button" class="mini-btn" aria-pressed="false">
+            Teleprompter
+          </button>
+          <button id="teleprompter-next" type="button" class="mini-btn" hidden>Next Line</button>
+          <button id="autoscroll-toggle" type="button" class="mini-btn" aria-pressed="false">
+            Auto Scroll
+          </button>
+          <select id="autoscroll-speed" class="speed-select" aria-label="Auto Scroll Speed">
+            <option value="0.2">0.2x</option>
+            <option value="0.4">0.4x</option>
+            <option value="0.6">0.6x</option>
+            <option value="0.8">0.8x</option>
+            <option value="1">1x</option>
+          </select>
+          <div class="toolbar-right">
+            <button id="lock-toggle" type="button" class="mini-btn" hidden>Lock</button>
+            <button id="clear-conv" type="button" class="mini-btn" hidden>Clear</button>
+          </div>
+        </div>
+
+        <div id="lock-banner" class="lock-banner" hidden>
+          <span id="lock-banner-text">Reading Lock active</span>
+          <div class="lock-banner-actions">
+            <button id="lock-view-latest" type="button" hidden>View Latest</button>
+            <button id="lock-unlock" type="button">Unlock</button>
+          </div>
+        </div>
+
+        <div id="listen-meta" class="chips conv-chips" hidden></div>
+        <div id="listen-error" class="error-box conv-error" hidden></div>
+
+        <div id="hints-scroll" class="hints-scroll">
+          <div id="hints"></div>
+        </div>
+
+        <div id="question-bar" class="question-bar">
+          <div class="question-bar-head">
+            <div class="question-bar-status">
+              <span class="qb-title">Question Clipboard</span>
+              <span id="qb-status" class="qb-sub">Auto mode — triggers when question starter is heard/pasted</span>
+            </div>
+            <div class="question-bar-actions">
+              <button id="question-paste" type="button" class="mini-btn">Paste</button>
+              <button id="question-clear" type="button" class="mini-btn" hidden>Clear</button>
+            </div>
+          </div>
+          <div class="question-bar-row">
+            <textarea
+              id="question-input"
+              rows="2"
+              placeholder="Heard question appears here (edit, paste, or press Enter)"
+            ></textarea>
+            <button id="question-submit" type="button" class="enter-btn" disabled>Enter</button>
+          </div>
+        </div>
       </section>
     </main>
 
@@ -58,8 +144,8 @@
           />
           <circle cx="12" cy="12" r="3" />
         </svg>
-        <div class="title">等待截图</div>
-        <div class="hint">按电脑上的截图快捷键，或点下面的「截图」，解答会实时出现在这里</div>
+        <div class="title">Waiting for Screenshot</div>
+        <div class="hint">Use the desktop shortcut or tap "Capture" below to see answers here</div>
       </div>
     </template>
     <template id="empty-conversation">
@@ -68,18 +154,19 @@
           <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
           <path d="M8.5 11h.01M12 11h.01M15.5 11h.01" />
         </svg>
-        <div class="title">等待对话</div>
-        <div class="hint">在电脑上开始监听，或点下面的「开始监听」，对方的话和提示会出现在这里</div>
+        <div class="title">Start Listening or Paste Question</div>
+        <div class="hint">Tap "Listen" below, or paste/send via Whisper to Question Clipboard</div>
+        <button id="empty-listen-btn" type="button" class="empty-cta">Start Listening</button>
       </div>
     </template>
 
-    <!-- One row per mode, as on the desktop's 极简悬浮条; `data-mode` buttons show with their tab -->
+    <!-- One row per mode, as on the desktop's Mini Bar; `data-mode` buttons show with their tab -->
     <footer id="controls">
       <button
         data-command="screenshot"
         data-mode="screenshot"
         class="primary"
-        aria-label="截图并解答"
+        aria-label="Capture &amp; Solve"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -87,32 +174,18 @@
           />
           <circle cx="12" cy="12" r="3" />
         </svg>
-        <span>截图</span>
+        <span>Capture</span>
       </button>
-      <button data-command="append" data-mode="screenshot" aria-label="追加截图">
+      <button data-command="append" data-mode="screenshot" aria-label="Append Screenshot">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path
             d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"
           />
           <path d="M12 8.5v7M8.5 12h7" />
         </svg>
-        <span>追加</span>
+        <span>Append</span>
       </button>
-      <button
-        data-command="hint"
-        data-mode="conversation"
-        class="primary"
-        aria-label="出提示"
-        hidden
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"
-          />
-          <path d="M9 18h6M10 22h4" />
-        </svg>
-        <span>出提示</span>
-      </button>
+
       <button
         id="listen"
         data-command="listen"
@@ -124,27 +197,49 @@
           <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
           <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" />
         </svg>
-        <span id="listen-label">开始监听</span>
+        <span id="listen-label">Listen</span>
       </button>
-      <button data-command="stop" aria-label="停止生成">
+
+      <div id="hint-mode-switch" class="mode-pill" data-mode="conversation" hidden>
+        <button id="mode-auto" type="button" data-hint-mode="auto">Auto</button>
+        <button id="mode-manual" type="button" data-hint-mode="manual" class="active">Manual</button>
+      </div>
+
+      <button
+        data-command="hint"
+        data-mode="conversation"
+        class="primary"
+        aria-label="Get Hint"
+        hidden
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"
+          />
+          <path d="M9 18h6M10 22h4" />
+        </svg>
+        <span>Hint</span>
+      </button>
+
+      <button data-command="stop" aria-label="Stop Generation">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="7" y="7" width="10" height="10" rx="2" />
         </svg>
-        <span>停止</span>
+        <span>Stop</span>
       </button>
-      <button data-command="pageUp" aria-label="上翻一页">
+      <button data-command="pageUp" aria-label="Page Up">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
-        <span>上翻</span>
+        <span>Up</span>
       </button>
-      <button data-command="pageDown" aria-label="下翻一页">
+      <button data-command="pageDown" aria-label="Page Down">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-        <span>下翻</span>
+        <span>Down</span>
       </button>
     </footer>
 
     <button id="jump" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
-      有新内容
+      New Content
     </button>
     <div id="toast" hidden></div>
 

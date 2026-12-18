@@ -1,5 +1,5 @@
 import { useSettingsStore } from '@/lib/store/settings'
-import { isMac } from '@/lib/utils/env'
+import { isMac, isMobileStandalone } from '@/lib/utils/env'
 import type { AudioSource, ConversationAudioMode } from '../../../shared/conversation'
 
 const streams: MediaStream[] = []
@@ -26,11 +26,14 @@ async function openMicrophone(deviceId: string, ownSpeech = false): Promise<Medi
   })
 }
 async function openSystem(): Promise<MediaStream> {
+  if (isMobileStandalone || !navigator.mediaDevices?.getDisplayMedia) {
+    return openMicrophone('', true)
+  }
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
   stream.getVideoTracks().forEach((track) => track.stop())
   if (!stream.getAudioTracks().length) {
     stream.getTracks().forEach((track) => track.stop())
-    throw new Error('未获得电脑声音，请确认共享了系统音频')
+    throw new Error('No computer audio received — make sure system audio sharing is enabled')
   }
   return stream
 }
@@ -55,7 +58,7 @@ export async function startAudioCapture(options?: {
       audioInputDeviceId &&
       audioInputDeviceId === conversationMicrophoneDeviceId
     ) {
-      throw new Error('对方音源和自己的麦克风不能选择同一设备')
+      throw new Error('Speaker source and your microphone cannot use the same device')
     }
     audioContext = new AudioContext({ sampleRate: 16000 })
     if (audioOutputDeviceId && 'setSinkId' in audioContext) {
@@ -87,14 +90,14 @@ export async function startAudioCapture(options?: {
         }
       if (current !== generation) {
         stream.getTracks().forEach((track) => track.stop())
-        throw new Error('录音启动已取消')
+        throw new Error('Audio capture canceled')
       }
       streams.push(stream)
       if (source === 'microphone' && audioInputDeviceId && sources.length > 1) {
         const otherDevice = streams[0].getAudioTracks()[0]?.getSettings?.().deviceId
         const ownDevice = stream.getAudioTracks()[0]?.getSettings?.().deviceId
         if (otherDevice && ownDevice && otherDevice === ownDevice) {
-          throw new Error('对方音源和自己的麦克风解析为同一设备，请分别选择')
+          throw new Error('Speaker source and microphone resolved to the same device; please pick distinct devices')
         }
       }
       for (const track of stream.getAudioTracks())
@@ -132,11 +135,11 @@ export function describeCaptureError(failure: string, err: unknown): string {
   const source = (err as { source?: AudioSource } | null)?.source
   const hint =
     source === 'microphone'
-      ? '，请检查麦克风权限和所选的麦克风设备'
+      ? '; please check microphone permissions and selected device'
       : isMac
-        ? '：请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许本应用，然后完全退出（⌘Q）再重新打开'
-        : '，请检查系统音频权限'
-  return `${failure}${hint}（${detail}）`
+        ? ': allow this app in System Settings → Privacy & Security → Screen & System Audio Recording, then quit (Cmd+Q) and reopen'
+        : '; please check system audio permissions'
+  return `${failure}${hint} (${detail})`
 }
 
 function captureFailure(error: unknown, source: AudioSource): Error {

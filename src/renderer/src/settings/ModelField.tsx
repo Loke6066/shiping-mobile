@@ -12,7 +12,7 @@ export function ModelField() {
   const vision = useSettingsStore(
     (s) => s.apiProfiles.find((p) => p.id === activeProfileId)?.vision
   )
-  // Only 截图模式 sends images, so a text-only model is a problem only there
+  // Only Screenshot Mode sends images, so a text-only model is a problem only there
   const usedForScreenshots = useSettingsStore((s) => s.screenshotProfileId === activeProfileId)
   const platformModels = usePlatformModels(apiBaseURL, apiKey, apiHeaders)
   const provider = findProvider(apiBaseURL)
@@ -20,7 +20,7 @@ export function ModelField() {
   const diagnosis = diagnoseModel(model, apiBaseURL, listed, usedForScreenshots)
 
   // The platform's list is the best word on image input; keep the profile in
-  // step so 截图模式's picker can tell text-only profiles apart without fetching
+  // step so Screenshot Mode's picker can tell text-only profiles apart without fetching
   const listedVision = listed?.find((m) => m.id === model)?.vision
   useEffect(() => {
     if (listedVision !== undefined && listedVision !== vision) {
@@ -35,8 +35,8 @@ export function ModelField() {
           Model
           <span className="ml-2 text-xs font-light">
             {provider
-              ? cjkSpacing(`已按${provider.name}的写法列出，切换 API Base URL 时会自动换成对应写法`)
-              : '未识别的平台，列表中给出了各家的写法供参考'}
+              ? cjkSpacing(`Using ${provider.name} naming; auto-updates when switching API Base URL`)
+              : 'Custom endpoint — preset platform spellings listed for reference'}
           </span>
         </label>
         <SelectModel
@@ -65,13 +65,13 @@ export function ModelField() {
         // Learned from a refused screenshot, so the diagnosis above knows nothing of it
         <p className="mt-1.5 flex items-start justify-end gap-1 text-right text-xs text-amber-800">
           <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
-          <span>截图模式正在使用这个配置，但该模型不支持图片输入，无法识别截图</span>
+          <span>Used by Screenshot Mode, but this model does not support image input</span>
         </p>
       ) : (
         vision === false && (
           <p className="mt-1.5 flex items-start justify-end gap-1 text-right text-xs text-gray-700">
             <Info className="mt-px h-3.5 w-3.5 shrink-0" />
-            <span>仅文本模型：可用于对话模式，不能用于截图模式</span>
+            <span>Text-only model: works for Live Mode, not Screenshot Mode</span>
           </p>
         )
       )}

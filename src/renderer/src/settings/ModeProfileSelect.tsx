@@ -11,18 +11,18 @@ import { thinkingTag } from '@/lib/api-profiles'
 import { Field } from './components'
 
 const NOTES: Record<AppMode, string> = {
-  screenshot: '截图要发给模型识别，需要能识图的模型；不支持识图的配置不能选',
-  conversation: '只发文字，识图模型也能用；换成关闭思考的快模型，出提示更快'
+  screenshot: 'Screenshot Mode requires a vision-capable model; text-only profiles are disabled',
+  conversation: 'Sends text only — a fast non-thinking model gives quicker hints'
 }
 
 function describe(profile: ApiProfile, mode: AppMode): string {
   const tags = [
-    profile.model || '未设置模型',
+    profile.model || 'No model',
     thinkingTag(profile),
-    profile.vision === true && mode === 'screenshot' && '识图',
-    profile.vision === false && '仅文本'
+    profile.vision === true && mode === 'screenshot' && 'Vision',
+    profile.vision === false && 'Text-only'
   ].filter(Boolean)
-  return `${profile.name.trim() || '未命名配置'}（${tags.join(' · ')}）`
+  return `${profile.name.trim() || 'Unnamed Profile'} (${tags.join(' · ')})`
 }
 
 /**
@@ -47,7 +47,7 @@ export function ModeProfileSelect({
   return (
     <div>
       <Field
-        label="使用的 AI 配置"
+        label="AI Profile"
         note={
           <>
             {NOTES[mode]}
@@ -56,7 +56,7 @@ export function ModeProfileSelect({
                 className="ml-1 text-blue-700 hover:underline cursor-pointer"
                 onClick={() => onEdit(selected.id)}
               >
-                编辑
+                Edit
               </button>
             )}
           </>
@@ -64,7 +64,7 @@ export function ModeProfileSelect({
       >
         <Select value={selectedId} onValueChange={(id) => setModeProfile(mode, id)}>
           <SelectTrigger className="w-60 shrink-0 bg-white">
-            <SelectValue placeholder="选择配置" />
+            <SelectValue placeholder="Select Profile" />
           </SelectTrigger>
           <SelectContent>
             {apiProfiles.map((profile) => (
@@ -82,13 +82,13 @@ export function ModeProfileSelect({
       {mode === 'screenshot' && selected?.vision === false && (
         <p className="mt-1.5 flex items-start justify-end gap-1 text-right text-xs text-amber-800">
           <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
-          <span>这个配置的模型不支持图片输入，截图会失败，请换一个能识图的配置</span>
+          <span>This profile&apos;s model does not support images; pick a vision model</span>
         </p>
       )}
       {selected && !selected.apiKey.trim() && (
         <p className="mt-1.5 flex items-start justify-end gap-1 text-right text-xs text-amber-800">
           <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
-          <span>这个配置还没有填写 API Key</span>
+          <span>This profile has no API Key configured yet</span>
         </p>
       )}
     </div>

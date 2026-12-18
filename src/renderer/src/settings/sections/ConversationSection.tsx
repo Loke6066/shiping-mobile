@@ -17,13 +17,34 @@ import { Advanced, Field, SaveDirField, SettingsCard } from '../components'
 
 /** Silence that ends a sentence; the recogniser's own default is 1300ms */
 const SILENCE_OPTIONS = [
-  { value: 500, label: '0.5 秒（最快，可能把一句切成两句）' },
-  { value: 800, label: '0.8 秒（默认）' },
-  { value: 1200, label: '1.2 秒（稳，适合说话慢的对方）' },
-  { value: 1600, label: '1.6 秒（很稳）' }
+  { value: 500, label: '0.5s (Fastest, may split sentences)' },
+  { value: 800, label: '0.8s (Default)' },
+  { value: 1200, label: '1.2s (Steady, good for slower speakers)' },
+  { value: 1600, label: '1.6s (Very steady)' }
 ]
 
 const MIN_CHARS_OPTIONS = [2, 4, 6, 8]
+
+const SMART_DEBOUNCE_OPTIONS = [
+  { value: 0, label: 'Off (Trigger immediately)' },
+  { value: 1500, label: '1.5s extra wait' },
+  { value: 1900, label: '1.9s (Default, stops 2-part splits)' },
+  { value: 2200, label: '2.2s extra wait' }
+]
+
+const MERGE_WINDOW_OPTIONS = [
+  { value: 0, label: 'Off' },
+  { value: 2500, label: '2.5s merge window' },
+  { value: 3500, label: '3.5s (Default)' },
+  { value: 5000, label: '5.0s merge window' }
+]
+
+const AUTO_COOLDOWN_OPTIONS = [
+  { value: 0, label: 'Off' },
+  { value: 3000, label: '3.0s cooldown' },
+  { value: 4000, label: '4.0s (Default)' },
+  { value: 5000, label: '5.0s cooldown' }
+]
 
 export function ConversationSection({
   onEditProfile,
@@ -40,6 +61,11 @@ export function ConversationSection({
     conversationAudioMode,
     conversationMicrophoneDeviceId,
     conversationSilenceMs,
+    conversationSmartDebounceMs,
+    conversationMergeWindowMs,
+    conversationAutoCooldownMs,
+    conversationAutoLockReading,
+    teleprompterMode,
     conversationMinChars,
     conversationTranscriptHidden,
     conversationAutoSave,
@@ -61,17 +87,17 @@ export function ConversationSection({
       {!dashscopeApiKey && (
         <div className="flex items-center gap-2 rounded-lg border border-amber-600/40 bg-amber-100/80 px-4 py-2 text-sm text-amber-900">
           <TriangleAlert className="h-4 w-4 shrink-0" />
-          对话模式靠语音识别听对方说话，需要先填写百炼平台 API Key
+          Live Mode uses voice recognition to hear the speaker — please add a Voice API Key first
           <button
             className="ml-auto text-blue-700 hover:underline cursor-pointer"
             onClick={onOpenVoice}
           >
-            去填写
+            Configure
           </button>
         </div>
       )}
 
-      <SettingsCard Icon={MessagesSquare} title="AI 与提示词">
+      <SettingsCard Icon={MessagesSquare} title="AI & Prompts">
         <div className="space-y-4">
           <ModeProfileSelect mode="conversation" onEdit={onEditProfile} />
           <SceneEditor mode="conversation" />
@@ -79,11 +105,11 @@ export function ConversationSection({
         </div>
       </SettingsCard>
 
-      <SettingsCard Icon={Mic} title="对话音源">
+      <SettingsCard Icon={Mic} title="Audio Sources">
         <div className="space-y-4">
           <Field
-            label="录音来源"
-            note="默认只听「设置 → 语音」所选的对方音源。双路录音额外识别自己的回答，会增加语音识别费用；自己的回答不会触发或打断提示。重新开始监听后生效"
+            label="Recording Source"
+            note="By default captures only the speaker's audio. Dual mode also transcribes your own microphone; takes effect on next start"
           >
             <Select
               value={conversationAudioMode}
@@ -95,16 +121,16 @@ export function ConversationSection({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="system">仅对方音源（默认）</SelectItem>
-                <SelectItem value="dual">对方音源 + 自己的麦克风</SelectItem>
-                <SelectItem value="microphone">仅自己的麦克风（记录回答）</SelectItem>
+                <SelectItem value="system">Speaker Audio Only (Default)</SelectItem>
+                <SelectItem value="dual">Speaker + My Microphone</SelectItem>
+                <SelectItem value="microphone">My Microphone Only (Notes)</SelectItem>
               </SelectContent>
             </Select>
           </Field>
           {conversationAudioMode !== 'system' && (
             <Field
-              label="自己的麦克风"
-              note="与对方音源分别选择。建议佩戴耳机，扬声器回声可能被当成自己的回答；仅记录自己时不会自动出提示。"
+              label="My Microphone"
+              note="Use headphones so speaker audio doesn't bleed into your mic. Mic-only mode logs your speech without triggering hints."
             >
               <Select
                 value={conversationMicrophoneDeviceId || 'default'}
@@ -113,10 +139,10 @@ export function ConversationSection({
                 }
               >
                 <SelectTrigger className="w-60 shrink-0 bg-white">
-                  <SelectValue placeholder="系统默认麦克风" />
+                  <SelectValue placeholder="System Default Mic" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="default">系统默认麦克风</SelectItem>
+                  <SelectItem value="default">System Default Mic</SelectItem>
                   {microphones
                     .filter((d) => d.deviceId && d.deviceId !== 'default')
                     .map((d) => (
@@ -127,7 +153,7 @@ export function ConversationSection({
                   {conversationMicrophoneDeviceId &&
                     !microphones.some((d) => d.deviceId === conversationMicrophoneDeviceId) && (
                       <SelectItem value={conversationMicrophoneDeviceId}>
-                        {conversationMicrophoneDeviceId}（已保存）
+                        {conversationMicrophoneDeviceId} (Saved)
                       </SelectItem>
                     )}
                 </SelectContent>
@@ -137,11 +163,11 @@ export function ConversationSection({
         </div>
       </SettingsCard>
 
-      <SettingsCard Icon={Lightbulb} title="出提示">
+      <SettingsCard Icon={Lightbulb} title="Hints">
         <div className="space-y-4">
           <Field
-            label="出提示方式"
-            note="自动：对方说完一句话就出提示，快捷键可随时干预；手动：只在按「出提示」快捷键时出。对话页面底部和快捷键也能随时切换"
+            label="Hint Mode"
+            note="Auto: trigger automatically when an interview question starter is detected (otherwise wait in Question Clipboard); Manual: generate only on Enter / shortcut"
           >
             <Select
               value={conversationHintMode}
@@ -151,15 +177,15 @@ export function ConversationSection({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="auto">自动（默认）</SelectItem>
-                <SelectItem value="manual">手动</SelectItem>
+                <SelectItem value="auto">Auto (Default)</SelectItem>
+                <SelectItem value="manual">Manual</SelectItem>
               </SelectContent>
             </Select>
           </Field>
 
           <Field
-            label="显示对话原文"
-            note="关闭后提示占满整个窗口，每条提示上方仍会显示它对应的问题"
+            label="Show Transcript Column"
+            note="Turn off to give hints the full window width (each hint still shows its question above)"
           >
             <Switch
               className="scale-y-90"
@@ -168,10 +194,95 @@ export function ConversationSection({
             />
           </Field>
 
+          <Field
+            label="Teleprompter Line Dimming"
+            note="Dims already-read top lines as you advance with Next Line / click, keeping eye focus steady"
+          >
+            <Switch
+              className="scale-y-90"
+              checked={teleprompterMode}
+              onCheckedChange={(checked) => updateSetting('teleprompterMode', checked)}
+            />
+          </Field>
+
+          <Field
+            label="Reading Freeze Guard"
+            note="While reading an active answer, ignores short non-question remarks under 5 words so the card never gets overwritten"
+          >
+            <Switch
+              className="scale-y-90"
+              checked={conversationAutoLockReading}
+              onCheckedChange={(checked) => updateSetting('conversationAutoLockReading', checked)}
+            />
+          </Field>
+
           <Advanced>
             <Field
-              label="说完判定"
-              note="对方停顿多久算说完一句话；越短出提示越快。听起来是问句时会提前约 0.35 秒开始出提示，对方接着说就自动重写。重新开始监听后生效"
+              label="Smart Statement Debounce"
+              note="Wait extra time before triggering on non-question setup statements so 2-part questions merge cleanly"
+            >
+              <Select
+                value={String(conversationSmartDebounceMs)}
+                onValueChange={(val) => updateSetting('conversationSmartDebounceMs', Number(val))}
+              >
+                <SelectTrigger className="w-60 shrink-0 bg-white">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SMART_DEBOUNCE_OPTIONS.map(({ value, label }) => (
+                    <SelectItem key={value} value={String(value)}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field
+              label="Post-Trigger Cooldown (Auto)"
+              note="After an Auto answer triggers, ignore follow-up speech for 3-4s and keep it out of Question Clipboard so the current answer stays undisturbed"
+            >
+              <Select
+                value={String(conversationAutoCooldownMs)}
+                onValueChange={(val) => updateSetting('conversationAutoCooldownMs', Number(val))}
+              >
+                <SelectTrigger className="w-60 shrink-0 bg-white">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {AUTO_COOLDOWN_OPTIONS.map(({ value, label }) => (
+                    <SelectItem key={value} value={String(value)}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field
+              label="2-Part Merge Window"
+              note="If Part 2 arrives within this window after a Part 1 stream started, abort Part 1 and merge both into one call"
+            >
+              <Select
+                value={String(conversationMergeWindowMs)}
+                onValueChange={(val) => updateSetting('conversationMergeWindowMs', Number(val))}
+              >
+                <SelectTrigger className="w-60 shrink-0 bg-white">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MERGE_WINDOW_OPTIONS.map(({ value, label }) => (
+                    <SelectItem key={value} value={String(value)}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field
+              label="Sentence Pause"
+              note="Silence duration that ends a sentence; shorter = faster hints. Takes effect on next start"
             >
               <Select
                 value={String(conversationSilenceMs)}
@@ -191,8 +302,8 @@ export function ConversationSection({
             </Field>
 
             <Field
-              label="最短触发字数"
-              note="对方说完的一句话少于这个字数（不算标点）时不自动出提示，用来跳过「好的」「嗯」；「为什么？」这类问句 2 个字就够"
+              label="Min Trigger Length"
+              note="Skip automatic hints for short utterances below this character count (e.g. 'Okay')"
             >
               <Select
                 value={String(conversationMinChars)}
@@ -204,7 +315,7 @@ export function ConversationSection({
                 <SelectContent>
                   {MIN_CHARS_OPTIONS.map((n) => (
                     <SelectItem key={n} value={String(n)}>
-                      {n} 个字{n === 4 ? '（默认）' : ''}
+                      {n} chars{n === 4 ? ' (Default)' : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -214,11 +325,11 @@ export function ConversationSection({
         </div>
       </SettingsCard>
 
-      <SettingsCard Icon={FileText} title="对话记录保存到本地">
+      <SettingsCard Icon={FileText} title="Save Conversation Logs">
         <div className="space-y-4">
           <Field
-            label="保存对话记录到本地"
-            note="开启后，对方说的话和 AI 提示会自动保存为 Markdown 文件，一段对话一个文件，清空对话后另起一个"
+            label="Auto-Save Transcripts & Hints"
+            note="Saves each conversation as a Markdown file locally; clearing starts a new file"
           >
             <Switch
               className="scale-y-90"
@@ -229,7 +340,7 @@ export function ConversationSection({
           {conversationAutoSave && (
             <SaveDirField
               dir={conversationSaveDir}
-              placeholder="默认: 文档/Shiping"
+              placeholder="Default: Documents/Shiping"
               pick={window.api.selectConversationDir}
               onChange={(dir) => updateSetting('conversationSaveDir', dir)}
             />

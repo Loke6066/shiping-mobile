@@ -18,8 +18,8 @@ export interface RoundUi {
 }
 
 /** The error banner's headings: an AI request failed, or 截图模式's 语音转录 did */
-export const AI_ERROR_TITLE = 'API 调用失败'
-export const VOICE_ERROR_TITLE = '语音转录失败'
+export const AI_ERROR_TITLE = 'API Request Failed'
+export const VOICE_ERROR_TITLE = 'Voice Transcription Failed'
 
 interface SolutionState {
   isLoading: boolean

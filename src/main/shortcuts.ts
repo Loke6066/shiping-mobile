@@ -44,7 +44,15 @@ import {
 } from './transcription'
 import { consumeStream, extractErrorMessage, isImageInputRefused } from './stream'
 import type { StreamChunk } from './stream'
-import { requestHint, stopHints, clearConversation } from './conversation'
+import {
+  askConversationQuestion,
+  clearConversation,
+  getDraftQuestion,
+  requestHint,
+  setConversationAutoScroll,
+  setDraftQuestion,
+  stopHints
+} from './conversation'
 import {
   hasMobileViewers,
   markMobileDirty,
@@ -53,7 +61,12 @@ import {
   pageMobile,
   registerMobileSource
 } from './mobile-sync'
-import type { MobileAnswer, MobileCommand, MobileCommandResult } from '../shared/mobile'
+import type {
+  MobileAnswer,
+  MobileCommand,
+  MobileCommandPayload,
+  MobileCommandResult
+} from '../shared/mobile'
 
 /**
  * `registered`: the key is held now. `available`: free, but not held, the
@@ -404,6 +417,40 @@ function moveMainWindowBy(dx: number, dy: number) {
   mainWindow.setPosition(x + dx, y + dy)
 }
 
+let savedBeforeWebcamDock: { x: number; y: number; width: number; height: number } | null = null
+
+/**
+ * Toggle Webcam-Proximity Narrow Overlay: docks the main window directly below
+ * the top-center webcam lens (~560x280) so eye contact stays natural, or
+ * restores the previous bounds on second press.
+ */
+function toggleWebcamOverlay(): boolean {
+  const mainWindow = global.mainWindow
+  if (!mainWindow || mainWindow.isDestroyed()) return false
+  if (isMiniBarOn) exitMiniBar(mainWindow)
+  if (isWindowSoftHidden) restoreSoftHiddenWindow(mainWindow)
+
+  if (savedBeforeWebcamDock) {
+    const prev = savedBeforeWebcamDock
+    savedBeforeWebcamDock = null
+    mainWindow.setBounds(prev)
+    mainWindow.webContents.send('webcam-overlay-changed', false)
+    return false
+  }
+
+  const current = mainWindow.getBounds()
+  const display = screen.getDisplayMatching(current)
+  const wa = display.workArea
+  const width = Math.min(560, Math.max(360, wa.width - 32))
+  const height = Math.min(280, Math.max(220, wa.height - 32))
+  const x = Math.round(wa.x + (wa.width - width) / 2)
+  const y = wa.y + 4
+  savedBeforeWebcamDock = current
+  mainWindow.setBounds({ x, y, width, height })
+  mainWindow.webContents.send('webcam-overlay-changed', true)
+  return true
+}
+
 function exitMiniBar(mainWindow: BrowserWindow) {
   if (!isMiniBarOn) return
   isMiniBarOn = false
@@ -473,7 +520,7 @@ function applyIgnoreMouse(): void {
  * would otherwise leave the shortcut doing nothing at all.
  */
 function reportMissingApiKey(mainWindow: BrowserWindow): void {
-  const message = '截图模式使用的 AI 配置未填写 API Key，请到「设置 → AI 模型」填写'
+  const message = 'Screenshot Mode’s AI profile has no API Key configured; set it in Settings -> AI Models'
   mainWindow.webContents.send('solution-error', message)
   updateMobileAnswer({ status: 'error', error: message })
 }
@@ -639,7 +686,7 @@ function describeAnswerError(mainWindow: BrowserWindow, error: unknown): string 
   if (!isImageInputRefused(error)) return message
   const profile = getModeProfile('screenshot')
   if (profile.id) mainWindow.webContents.send('vision-unsupported', profile.id)
-  return `「${profile.name || profile.model}」的模型不支持图片输入，请到「设置 → 截图模式」换一个能识图的 AI 配置（${message}）`
+  return `The model in "${profile.name || profile.model}" does not support image input. Switch to a vision-capable AI profile in Settings -> Screenshot Mode (${message})`
 }
 
 /**
@@ -713,11 +760,14 @@ const MODE_SWITCH_TIMEOUT = 3000
 function showModeForPhone(mode: AppMode): MobileCommandResult | Promise<MobileCommandResult> {
   const mainWindow = global.mainWindow
   if (!mainWindow || mainWindow.isDestroyed()) {
-    return { ok: false, message: '电脑端还没准备好，请稍后再试' }
+    return { ok: false, message: 'Desktop app is not ready yet; please try again' }
   }
   // The settings and help pages are in use at the desktop; a phone does not pull them away
   if (!inModePage()) {
-    return { ok: false, message: '电脑当前在设置或帮助页，回到截图或对话模式后再切' }
+    return {
+      ok: false,
+      message: 'Desktop is currently on Settings or Help; return to Screenshot or Live Mode first'
+    }
   }
   if (onShortcutPage(mode)) return { ok: true }
   // 截图模式's page stops 对话模式's listening as it mounts; the phone should hear of it
@@ -731,10 +781,10 @@ function showModeForPhone(mode: AppMode): MobileCommandResult | Promise<MobileCo
     }
     const check = () => {
       if (!onShortcutPage(mode)) return
-      done(stopsListening ? { ok: true, message: '已切到截图模式，监听已停止' } : { ok: true })
+      done(stopsListening ? { ok: true, message: 'Switched to Screenshot Mode; listening stopped' } : { ok: true })
     }
     const timer = setTimeout(
-      () => done({ ok: false, message: '电脑没有切过去，请再试一次' }),
+      () => done({ ok: false, message: 'Desktop did not switch modes; please try again' }),
       MODE_SWITCH_TIMEOUT
     )
     modeWaiters.add(check)
@@ -758,19 +808,19 @@ function switchMode() {
 function screenshotText(append: boolean, transcription: string, question: string): string {
   if (append) {
     const lead = transcription
-      ? `这是下一部分截图和语音转录内容：\n${transcription}\n`
-      : '这是下一部分截图，'
+      ? `Here is the next screenshot and voice transcript:\n${transcription}\n`
+      : 'Here is the next screenshot. '
     return question
-      ? `${lead}请结合之前所有截图和分析回答我的问题，以这个问题为准：\n${question}`
-      : `${lead}请结合之前所有截图和分析，继续分析解答，不要遗漏任何信息。`
+      ? `${lead}Answer my question based on all screenshots and prior analysis, prioritizing this question:\n${question}`
+      : `${lead}Continue analyzing all screenshots and prior context completely without missing anything.`
   }
   if (!question) {
     return transcription
-      ? `这是语音转录内容：\n${transcription}\n\n同时附上屏幕截图：`
-      : '这是屏幕截图'
+      ? `Here is the voice transcript:\n${transcription}\n\nAttached is the screenshot:`
+      : 'Here is the screenshot'
   }
-  const context = transcription ? `这是语音转录内容：\n${transcription}\n\n` : ''
-  return `${context}请结合附上的屏幕截图回答我的问题，以这个问题为准：\n${question}`
+  const context = transcription ? `Here is the voice transcript:\n${transcription}\n\n` : ''
+  return `${context}Please answer my question using the attached screenshot, prioritizing this question:\n${question}`
 }
 
 /** The words the 外部知识库 is searched with: a bare screenshot has none */
@@ -1173,6 +1223,22 @@ const callbacks: Record<string, () => void> = {
     mainWindow.webContents.send('toggle-hint-mode')
   },
 
+  toggleReadingLock: () => {
+    const mainWindow = global.mainWindow
+    if (!mainWindow || mainWindow.isDestroyed() || !state.inConversationPage) return
+    mainWindow.webContents.send('toggle-reading-lock')
+  },
+
+  advanceTeleprompter: () => {
+    const mainWindow = global.mainWindow
+    if (!mainWindow || mainWindow.isDestroyed() || !state.inConversationPage) return
+    mainWindow.webContents.send('advance-teleprompter')
+  },
+
+  toggleWebcamOverlay: () => {
+    toggleWebcamOverlay()
+  },
+
   switchMode,
 
   // From any page: the main window shows 截图模式's page when it comes back
@@ -1208,7 +1274,8 @@ export function runShortcutAction(
  * shortcut press
  */
 function runMobileCommand(
-  action: MobileCommand
+  action: MobileCommand,
+  payload?: MobileCommandPayload
 ): MobileCommandResult | Promise<MobileCommandResult> {
   switch (action) {
     case 'screenshot':
@@ -1217,10 +1284,10 @@ function runMobileCommand(
       // The capture region belongs to 截图模式's page; on another page there is
       // nothing it would capture into
       if (!mainWindow || mainWindow.isDestroyed() || !state.inCoderPage) {
-        return { ok: false, message: '电脑当前不在截图模式' }
+        return { ok: false, message: 'Desktop is not in Screenshot Mode' }
       }
       if (!screenshotProfileReady(mainWindow)) {
-        return { ok: false, message: '截图模式使用的 AI 配置未填写 API Key' }
+        return { ok: false, message: 'Screenshot Mode’s AI profile has no API Key configured' }
       }
       void callbacks[action === 'append' ? 'appendScreenshot' : 'takeScreenshot']()
       return { ok: true }
@@ -1228,30 +1295,107 @@ function runMobileCommand(
     case 'stop': {
       const stopped = state.inConversationPage ? stopHints() : stopAnswer()
       return stopped
-        ? { ok: true, message: '已停止生成' }
-        : { ok: false, message: '当前没有正在生成的内容' }
+        ? { ok: true, message: 'Generation stopped' }
+        : { ok: false, message: 'Nothing is currently generating' }
     }
     case 'pageUp':
-      return scrollPage(-1) ? { ok: true } : { ok: false, message: '电脑当前没有可以翻的页' }
+      return scrollPage(-1)
+        ? { ok: true }
+        : { ok: false, message: 'No scrollable page is currently active on desktop' }
     case 'pageDown':
-      return scrollPage(1) ? { ok: true } : { ok: false, message: '电脑当前没有可以翻的页' }
+      return scrollPage(1)
+        ? { ok: true }
+        : { ok: false, message: 'No scrollable page is currently active on desktop' }
     case 'screenshotMode':
       return showModeForPhone('screenshot')
     case 'conversationMode':
       return showModeForPhone('conversation')
     case 'hint':
-      if (!state.inConversationPage) return { ok: false, message: '电脑当前不在对话模式' }
-      return requestHint() ? { ok: true } : { ok: false, message: '还没有识别到对方说话' }
+      if (!state.inConversationPage) return { ok: false, message: 'Desktop is not in Live Mode' }
+      return requestHint()
+        ? { ok: true }
+        : { ok: false, message: 'No speech from the other party detected yet' }
+    case 'askQuestion': {
+      const text = typeof payload?.text === 'string' ? payload.text : getDraftQuestion()
+      if (!text.trim()) return { ok: false, message: 'Please enter or paste a question first' }
+      return askConversationQuestion(text)
+        ? { ok: true }
+        : { ok: false, message: 'Failed to submit question' }
+    }
+    case 'setDraftQuestion': {
+      setDraftQuestion(typeof payload?.text === 'string' ? payload.text : '')
+      return { ok: true }
+    }
+    case 'setHintMode': {
+      const nextMode =
+        payload?.mode === 'auto' || payload?.mode === 'manual'
+          ? payload.mode
+          : settings.conversationHintMode === 'auto'
+            ? 'manual'
+            : 'auto'
+      settings.conversationHintMode = nextMode
+      const mainWindow = global.mainWindow
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('set-hint-mode', nextMode)
+      }
+      markMobileDirty()
+      return { ok: true, message: nextMode === 'auto' ? 'Auto Hints On' : 'Manual Hints On' }
+    }
+    case 'clearConversation': {
+      clearConversation()
+      return { ok: true, message: 'Conversation cleared' }
+    }
+    case 'toggleTranscript': {
+      const nextHidden = !settings.conversationTranscriptHidden
+      settings.conversationTranscriptHidden = nextHidden
+      const mainWindow = global.mainWindow
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('toggle-transcript', nextHidden)
+      }
+      markMobileDirty()
+      return { ok: true }
+    }
+    case 'toggleTeleprompter': {
+      const nextTeleprompter = !settings.teleprompterMode
+      settings.teleprompterMode = nextTeleprompter
+      const mainWindow = global.mainWindow
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('toggle-teleprompter', nextTeleprompter)
+      }
+      markMobileDirty()
+      return { ok: true }
+    }
+    case 'setAutoScroll': {
+      const patch: { enabled?: boolean; speed?: number } = {}
+      if (typeof payload?.enabled === 'boolean') {
+        patch.enabled = payload.enabled
+        setConversationAutoScroll(payload.enabled)
+      }
+      if (typeof payload?.speed === 'number' && Number.isFinite(payload.speed)) {
+        const clamped = Math.min(1, Math.max(0.2, payload.speed))
+        patch.speed = clamped
+        settings.autoScrollSpeed = clamped
+      }
+      const mainWindow = global.mainWindow
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('set-auto-scroll', patch)
+      }
+      markMobileDirty()
+      return { ok: true }
+    }
     case 'startListening':
     case 'stopListening': {
       const mainWindow = global.mainWindow
       // The page that captures the audio is 对话模式's; elsewhere nothing would hear it
       if (!mainWindow || mainWindow.isDestroyed() || !state.inConversationPage) {
-        return { ok: false, message: '电脑当前不在对话模式' }
+        return { ok: false, message: 'Desktop is not in Live Mode' }
       }
       const want = action === 'startListening'
       if (want && !settings.dashscopeApiKey) {
-        return { ok: false, message: '电脑上还没填写百炼平台 API Key，无法监听' }
+        return {
+          ok: false,
+          message: 'Voice API Key is not configured on desktop; cannot start listening'
+        }
       }
       // Answered at once: starting takes seconds, and the phone's button follows
       // `listening` in the state; a failure reaches it as `listenError`
@@ -1260,7 +1404,7 @@ function runMobileCommand(
     }
     default:
       // The relay only lets the ones above through; 手机 and app out of step
-      return { ok: false, message: '不认识的操作' }
+      return { ok: false, message: 'Unknown command' }
   }
 }
 
@@ -1299,6 +1443,9 @@ const SHORTCUT_SCOPES: Record<
   pickCaptureRegion: { page: 'any' },
   generateHint: { page: 'conversation' },
   toggleHintMode: { page: 'conversation' },
+  toggleReadingLock: { page: 'conversation' },
+  advanceTeleprompter: { page: 'conversation' },
+  toggleWebcamOverlay: { page: 'any', window: true },
   stopSolutionStream: { page: 'any' },
   previousApiProfile: { page: 'mode' },
   nextApiProfile: { page: 'mode' },
@@ -1502,6 +1649,8 @@ ipcMain.handle('setIgnoreMouse', (_event, ignore: boolean) => {
   setIgnoreMouse(ignore)
   return state.ignoreMouse
 })
+
+ipcMain.handle('window:toggle-webcam-overlay', () => toggleWebcamOverlay())
 
 ipcMain.handle('pickCaptureRegion', () => pickRegion())
 

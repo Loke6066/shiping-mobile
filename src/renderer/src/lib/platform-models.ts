@@ -45,7 +45,7 @@ export function usePlatformModels(baseURL: string, apiKey: string, headers: stri
       if (!request) {
         request = window.api
           .listModels(url, key, { query, visionCatalog, headers })
-          .catch((): ModelListResult => ({ error: '获取模型列表失败' }))
+          .catch((): ModelListResult => ({ error: 'Failed to fetch model list' }))
         cache.set(cacheKey, request)
       }
       request.then((result) => {

@@ -3,6 +3,7 @@ import { useSettingsStore } from '@/lib/store/settings'
 import { useTranscriptionStore } from '@/lib/store/transcription'
 import { useConversationStore } from '@/lib/store/conversation'
 import { describeCaptureError, startAudioCapture, stopAudioCapture } from '@/lib/audio-capture'
+import { buildTranscriptionPrompt } from '../../../shared/interview-profile'
 
 /**
  * Listening to the other side: the audio is captured here and recognised in
@@ -17,12 +18,18 @@ export async function startListening(): Promise<void> {
   if (starting) return
   const request = ++operation
   starting = true
-  const { dashscopeApiKey, conversationSilenceMs, conversationAudioMode } =
-    useSettingsStore.getState()
+  const {
+    dashscopeApiKey,
+    conversationSilenceMs,
+    conversationAudioMode,
+    candidateResume,
+    jobDescription,
+    domainKeywords
+  } = useSettingsStore.getState()
   const { setErrorMessage } = useConversationStore.getState()
   if (!dashscopeApiKey) {
     starting = false
-    setErrorMessage('请先在「设置 → 语音」填写百炼平台 API Key，才能识别对方说话')
+    setErrorMessage('Please enter a Voice API Key in Settings → Voice before listening')
     return
   }
   let phase: 'capture' | 'asr' = 'asr'
@@ -33,12 +40,15 @@ export async function startListening(): Promise<void> {
     const sources = await startAudioCapture({ mode: conversationAudioMode || 'system' })
     if (request !== operation) return
     phase = 'asr'
+    const prompt = buildTranscriptionPrompt({ candidateResume, jobDescription, domainKeywords })
     await window.api.startTranscription(dashscopeApiKey, {
       purpose: 'conversation',
       sources,
-      maxSentenceSilence: conversationSilenceMs
+      maxSentenceSilence: conversationSilenceMs,
+      ...(prompt ? { prompt } : {})
     })
     if (request !== operation) return
+    useConversationStore.getState().beginListeningTurn?.()
     useTranscriptionStore.getState().setIsTranscribing(true)
     setErrorMessage(null)
   } catch (err) {
@@ -50,7 +60,7 @@ export async function startListening(): Promise<void> {
     useTranscriptionStore.getState().setIsTranscribing(false)
     const message =
       phase === 'capture'
-        ? describeCaptureError('启动录音失败', err)
+        ? describeCaptureError('Failed to start recording', err)
         : err instanceof Error
           ? err.message
           : String(err)
@@ -67,7 +77,10 @@ export async function stopListening(): Promise<void> {
   starting = false
   stopAudioCapture()
   await window.api.stopTranscription()
-  if (request === operation) useTranscriptionStore.getState().setIsTranscribing(false)
+  if (request === operation) {
+    useTranscriptionStore.getState().setIsTranscribing(false)
+    useConversationStore.getState().syncHeardSpeechToDraft?.()
+  }
 }
 
 export function toggleListening(): void {
@@ -91,9 +104,11 @@ export function toggleHintMode(): void {
   const { conversationHintMode, updateSetting } = useSettingsStore.getState()
   const next = conversationHintMode === 'auto' ? 'manual' : 'auto'
   updateSetting('conversationHintMode', next)
-  toast(next === 'auto' ? '已切换为自动出提示' : '已切换为手动出提示', {
+  toast(next === 'auto' ? 'Switched to Auto Hints' : 'Switched to Manual Hints', {
     description:
-      next === 'auto' ? '对方说完一句话就出提示，快捷键可随时干预' : '只在按快捷键时出提示',
+      next === 'auto'
+        ? 'Triggers automatically only when an interview question starter is detected; otherwise waits in Question Clipboard'
+        : 'Generates a hint only when pressing the hint shortcut',
     duration: 3000
   })
 }

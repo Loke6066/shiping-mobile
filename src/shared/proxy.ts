@@ -8,15 +8,15 @@ export const DEFAULT_PROXY: ProxySettings = { mode: 'system', url: '' }
 /** Validate on both sides of IPC. Never include the rejected input in errors. */
 export function normalizeProxySettings(value: unknown): ProxySettings {
   if (value === undefined) return { ...DEFAULT_PROXY }
-  if (!value || typeof value !== 'object') throw new Error('代理设置无效')
+  if (!value || typeof value !== 'object') throw new Error('Invalid proxy settings')
   const { mode, url } = value as Partial<ProxySettings>
   if (mode === 'system' || mode === 'direct') return { mode, url: '' }
-  if (mode !== 'custom') throw new Error('代理模式无效')
+  if (mode !== 'custom') throw new Error('Invalid proxy mode')
   let parsed: URL
   try {
     parsed = new URL(typeof url === 'string' ? url.trim() : '')
   } catch {
-    throw new Error('请输入完整代理地址，例如 http://127.0.0.1:20808')
+    throw new Error('Enter a complete proxy URL, e.g. http://127.0.0.1:20808')
   }
   if (
     !['http:', 'https:', 'socks5:'].includes(parsed.protocol) ||
@@ -29,7 +29,9 @@ export function normalizeProxySettings(value: unknown): ProxySettings {
     parsed.hash ||
     (parsed.protocol === 'socks5:' && !parsed.port)
   ) {
-    throw new Error('代理须为 HTTP、HTTPS 或 SOCKS5 地址，不支持账号密码、路径或查询参数')
+    throw new Error(
+      'Proxy must be an HTTP, HTTPS, or SOCKS5 URL without credentials, path, or query parameters'
+    )
   }
   return { mode, url: `${parsed.protocol}//${parsed.host}` }
 }
@@ -40,7 +42,7 @@ export function modelsURL(baseURL: string): string {
   try {
     url = new URL(baseURL.trim() || 'https://api.openai.com/v1')
   } catch {
-    throw new Error('API 地址无效')
+    throw new Error('Invalid API Base URL')
   }
   if (
     !['http:', 'https:'].includes(url.protocol) ||
@@ -49,7 +51,9 @@ export function modelsURL(baseURL: string): string {
     url.search ||
     url.hash
   ) {
-    throw new Error('API 地址须为 HTTP 或 HTTPS，不能包含账号密码、查询参数或片段')
+    throw new Error(
+      'API Base URL must be HTTP or HTTPS without credentials, query parameters, or fragments'
+    )
   }
   return `${url.href.replace(/\/+$/, '')}/models`
 }

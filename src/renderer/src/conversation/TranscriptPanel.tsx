@@ -30,11 +30,11 @@ export function TranscriptPanel() {
   return (
     <section className="flex w-2/5 min-w-0 shrink-0 flex-col border-r border-app-border max-[560px]:h-32 max-[560px]:w-full max-[560px]:border-r-0 max-[560px]:border-b">
       <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-xs text-app-muted-fg select-none">
-        <span className="font-medium">{hasSelf ? '对话原文' : '对方说的话'}</span>
+        <span className="font-medium">{hasSelf ? 'Transcript' : 'Speaker'}</span>
         {isTranscribing && (
           <span className="flex items-center gap-1">
             <Mic className="size-3.5" />
-            正在听
+            Listening
           </span>
         )}
         <button
@@ -42,7 +42,7 @@ export function TranscriptPanel() {
           onClick={() => updateSetting('conversationTranscriptHidden', true)}
         >
           <PanelLeftClose className="size-3.5" />
-          收起
+          Hide
         </button>
       </div>
       <ScrollPanel
@@ -56,7 +56,7 @@ export function TranscriptPanel() {
       >
         {utterances.length === 0 ? (
           <p className="pt-1 text-sm text-app-muted-fg">
-            {isTranscribing ? '正在听对方说话…' : '开始监听后，对方说的话会逐句显示在这里'}
+            {isTranscribing ? 'Listening for speech...' : 'Start listening to see what the speaker says here'}
           </p>
         ) : (
           utterances.map((u) => (
@@ -74,7 +74,7 @@ export function TranscriptPanel() {
             >
               {hasSelf && (
                 <span className="text-xs text-app-muted-fg">
-                  {u.source === 'microphone' ? '我（实际回答）' : '对方'}：
+                  {u.source === 'microphone' ? 'Me (Actual Reply)' : 'Speaker'}:{' '}
                 </span>
               )}
               {u.text}

@@ -53,9 +53,9 @@ export function PrerequisitesChecker() {
   return (
     <div className="fixed top-9 left-0 right-0 bottom-0 flex bg-black/50">
       <div className="m-auto bg-white rounded-lg p-6 pt-1 w-120 shadow-lg">
-        <h1 className="text-xl font-bold text-center mb-2">欢迎使用识屏</h1>
+        <h1 className="text-xl font-bold text-center mb-2">Welcome to Shiping</h1>
         <div className="text-sm text-gray-600">
-          请先配置 AI 平台，推荐使用
+          Please configure an AI platform first. Recommended:
           <a
             href="https://platform.deepseek.com/"
             target="_blank"
@@ -64,15 +64,15 @@ export function PrerequisitesChecker() {
           >
             DeepSeek
           </a>
-          ，已经选好它的地址，填上 API Key 即可。其他兼容 OpenAI API
-          的平台也可以，在下面换成它的地址。
+          (or any OpenAI-compatible provider like Groq or OpenRouter by changing the API Base URL
+          below).
         </div>
 
         <div className="space-y-2 my-4">
           <div>
             <label className="block text-sm font-medium text-gray-700">
               API Base URL{' '}
-              <span className="text-xs font-normal text-gray-500">(留空即 OpenAI 官方)</span>
+              <span className="text-xs font-normal text-gray-500">(Leave blank for OpenAI)</span>
             </label>
             <SelectBaseURL
               className="w-full"
@@ -89,7 +89,7 @@ export function PrerequisitesChecker() {
                 value={inputApiKey}
                 onChange={(e) => setInputApiKey(e.target.value)}
                 className="flex-1 px-3 py-2 border border-gray-300 rounded-l-md bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="请输入 API Key"
+                placeholder="Enter API Key"
               />
               <Button
                 variant="ghost"
@@ -105,7 +105,7 @@ export function PrerequisitesChecker() {
 
         <div className="flex gap-3">
           <Button disabled={!inputApiKey.trim()} className="flex-1" onClick={saveApiKey}>
-            开始使用
+            Get Started
           </Button>
           <Button
             variant="outline"
@@ -115,7 +115,7 @@ export function PrerequisitesChecker() {
             }}
             className="flex-1"
           >
-            更多设置
+            More Settings
           </Button>
         </div>
       </div>

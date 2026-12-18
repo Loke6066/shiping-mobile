@@ -22,14 +22,14 @@ import {
 
 const PLACEHOLDERS: Record<AppMode, { name: string; prompt: string }> = {
   screenshot: {
-    name: '场景名称，如：数学考试',
+    name: 'Scene name, e.g. Math Exam',
     prompt:
-      '请输入该场景的系统提示词, 示例: 你是一个解题助手, 请根据「截图」和「语音转录内容」给出相关回答。'
+      'Enter the system prompt for this scene, e.g. You are a problem-solving assistant. Analyze the screenshot and transcript to provide a clear answer.'
   },
   conversation: {
-    name: '场景名称，如：产品经理面试',
+    name: 'Scene name, e.g. PM Interview',
     prompt:
-      '请输入该场景的系统提示词, 示例: 你是求职者的实时提词助手, 根据面试官刚说的话给出简短的回答要点。'
+      'Enter the system prompt for this scene, e.g. You are a live interview coach. Provide concise talking points for what the interviewer just said.'
   }
 }
 
@@ -72,9 +72,9 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
     <div className="space-y-4">
       <div>
         <label className="text-sm font-medium">
-          提示词场景
+          Prompt Scenes
           <span className="ml-2 text-xs font-light">
-            选择场景后可编辑对应的系统提示词，修改会自动保存；可新增场景，用不到的也可以删掉，快捷键切换时只在剩下的场景间循环
+            Select a scene to edit its system prompt (auto-saved). Add or remove scenes anytime.
           </span>
         </label>
         <div className="flex flex-wrap items-center gap-2 mt-2">
@@ -96,7 +96,7 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
               {scenes.length > 1 && (
                 <button
                   className="mr-1.5 p-0.5 rounded-full opacity-60 hover:opacity-100 hover:bg-black/10"
-                  title="删除该场景"
+                  title="Delete scene"
                   onClick={(e) => {
                     e.stopPropagation()
                     setSceneToDelete(scene.id)
@@ -112,7 +112,7 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
             onClick={() => setAddSceneOpen(true)}
           >
             <Plus className="h-3.5 w-3.5" />
-            新增场景
+            New Scene
           </button>
           {canRestore && (
             <button
@@ -120,7 +120,7 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
               onClick={() => restorePresetScenes(mode)}
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              恢复预设场景
+              Restore Presets
             </button>
           )}
         </div>
@@ -130,19 +130,19 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
         <div>
           <div className="flex items-center justify-between mb-1">
             <label className="text-sm font-medium">
-              系统提示词
-              <span className="ml-2 text-xs font-light">「{activeScene.name}」场景</span>
+              System Prompt
+              <span className="ml-2 text-xs font-light">&ldquo;{activeScene.name}&rdquo;</span>
             </label>
             {activeScene.isPreset && (
               <button
                 className="flex items-center gap-1 text-xs text-gray-600 hover:text-gray-900 transition-colors"
-                title="恢复该场景的默认提示词"
+                title="Restore default prompt for this scene"
                 onClick={() =>
                   updateScenePrompt(activeScene.id, PRESET_SCENE_PROMPTS[activeScene.id] ?? '')
                 }
               >
                 <RotateCcw className="h-3 w-3" />
-                恢复默认
+                Reset Default
               </button>
             )}
           </div>
@@ -158,8 +158,8 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
             <p className="mt-1.5 flex items-start gap-1 text-xs text-gray-700">
               <Info className="mt-px h-3.5 w-3.5 shrink-0" />
               <span>
-                提示词为空，该场景发起请求时不附带系统提示词
-                {activeScene.isPreset && '，可点「恢复默认」找回预设内容'}
+                Prompt is empty — requests in this scene will run without a system prompt
+                {activeScene.isPreset && '; click "Reset Default" to restore'}
               </span>
             </p>
           )}
@@ -169,8 +169,8 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
       <Dialog open={addSceneOpen} onOpenChange={setAddSceneOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>新增场景</DialogTitle>
-            <DialogDescription>创建后可为该场景编写专属的系统提示词</DialogDescription>
+            <DialogTitle>New Scene</DialogTitle>
+            <DialogDescription>Create a scene and customize its system prompt</DialogDescription>
           </DialogHeader>
           <Input
             value={newSceneName}
@@ -184,10 +184,10 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddSceneOpen(false)}>
-              取消
+              Cancel
             </Button>
             <Button onClick={handleAddScene} disabled={!newSceneName.trim()}>
-              创建
+              Create
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -196,16 +196,16 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
       <Dialog open={!!sceneToDelete} onOpenChange={(open) => !open && setSceneToDelete(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>删除场景</DialogTitle>
+            <DialogTitle>Delete Scene</DialogTitle>
             <DialogDescription>
               {deletingScene?.isPreset
-                ? `确定删除预设场景「${deletingScene.name}」吗？之后可点「恢复预设场景」找回，提示词会恢复为默认内容。`
-                : `确定删除场景「${deletingScene?.name}」吗？其提示词内容将一并删除，且无法恢复。`}
+                ? `Delete preset scene "${deletingScene.name}"? You can restore it later with its default prompt.`
+                : `Delete scene "${deletingScene?.name}"? Its prompt will be permanently removed.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSceneToDelete(null)}>
-              取消
+              Cancel
             </Button>
             <Button
               variant="destructive"
@@ -214,7 +214,7 @@ export function SceneEditor({ mode }: { mode: AppMode }) {
                 setSceneToDelete(null)
               }}
             >
-              删除
+              Delete
             </Button>
           </DialogFooter>
         </DialogContent>

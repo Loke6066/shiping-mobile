@@ -1,9 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react'
-import { Brain, ChevronDown, Images } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Brain, Camera, ChevronDown, Images } from 'lucide-react'
+import { useAppStore } from '@/lib/store/app'
 import { useSettingsStore, type ScreenshotDisplay } from '@/lib/store/settings'
 import { useShortcutsStore } from '@/lib/store/shortcuts'
 import { useSolutionStore, type ReasoningRound, type RoundUi } from '@/lib/store/solution'
+import { useAutoScroll } from '@/lib/use-auto-scroll'
 import { cn } from '@/lib/utils'
+import { isMobileStandalone } from '@/lib/utils/env'
+import { Button } from '@/components/ui/button'
 import MarkdownRenderer from '@/components/MarkdownRenderer'
 import ShortcutRenderer from '@/components/ShortcutRenderer'
 import { ScrollPanel } from '@/components/ScrollPanel'
@@ -34,6 +38,8 @@ export function AppContent() {
   } = useSolutionStore()
 
   const screenshotDisplay = useSettingsStore((state) => state.screenshotDisplay)
+  const autoScrollEnabled = useAppStore((state) => state.autoScrollEnabled)
+  const autoScrollSpeed = useSettingsStore((state) => state.autoScrollSpeed)
 
   // Each chunk arrives as its own IPC message, and writing it straight to the
   // store re-renders and re-parses the whole markdown answer once per chunk. A
@@ -85,6 +91,8 @@ export function AppContent() {
       // Chunks still buffered belong to the answer being cleared
       discardPendingChunks()
       clearSolution()
+      if (scrollRef.current) scrollRef.current.scrollTop = 0
+      setAutoScrollResetKey((k) => k + 1)
     })
 
     // Listen for solution chunks, buffered until the next frame (see pendingChunks)
@@ -174,6 +182,10 @@ export function AppContent() {
 
   // The panel's viewport: the element that actually scrolls
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [autoScrollResetKey, setAutoScrollResetKey] = useState(0)
+  useAutoScroll(scrollRef, autoScrollEnabled, autoScrollSpeed, {
+    resetKey: autoScrollResetKey
+  })
 
   useEffect(() => {
     window.api.onScrollPageUp(() => {
@@ -256,7 +268,7 @@ export function AppContent() {
           <button
             onClick={() => setErrorMessage(null)}
             className="text-red-400/80 hover:text-red-300 flex-shrink-0"
-            title="关闭"
+            title="Close"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
@@ -293,7 +305,7 @@ export function AppContent() {
           <Fragment key={index}>
             <ReasoningBlock
               round={round}
-              label={index === 0 ? '思考过程' : `思考过程 · ${index + 1}`}
+              label={index === 0 ? 'Thinking' : `Thinking · ${index + 1}`}
               live={liveRound === index}
               answerStarted={solutionText.length > round.textStart}
               ui={roundUi[index]}
@@ -385,7 +397,7 @@ function Screenshots({
     return (
       <div className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-app-chip-border bg-app-chip px-2.5 py-1 text-sm text-app-chip-fg select-none">
         <Images className="h-4 w-4" />
-        {total} 张截图
+        {total} {total === 1 ? 'screenshot' : 'screenshots'}
       </div>
     )
   }
@@ -398,7 +410,7 @@ function Screenshots({
           src={`data:image/png;base64,${data}`}
           alt={`Screenshot ${index + 1}`}
           className="w-40 h-auto flex-shrink-0 border border-app-border rounded-lg shadow-lg hover:shadow-xl transition-shadow"
-          title={`第 ${index + 1} 张截图`}
+          title={`Screenshot ${index + 1}`}
         />
       ))}
     </div>
@@ -407,15 +419,31 @@ function Screenshots({
 
 function ShortcutTip() {
   const { shortcuts } = useShortcutsStore()
+  if (isMobileStandalone) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 h-[calc(100cqh-4rem)] px-6 text-center text-app-muted-fg select-none">
+        <p className="text-base">Take a photo or pick an image to analyze with AI</p>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="cursor-pointer gap-2 px-4 py-2"
+          onClick={() => void window.api.triggerAction('takeScreenshot')}
+        >
+          <Camera className="size-4" />
+          Capture / Pick Image
+        </Button>
+      </div>
+    )
+  }
   return (
     // Centred in the panel: its visible height (cqh) less the content's pt-4 pb-12
     <div className="flex items-center justify-center h-[calc(100cqh-4rem)] text-xl text-app-muted-fg select-none">
-      请按下快捷键
+      Press
       <ShortcutRenderer
         shortcut={shortcuts.takeScreenshot.key}
         className="mx-1 font-bold text-black"
       />
-      抓取屏幕进行分析
+      to capture and analyze screen
     </div>
   )
 }

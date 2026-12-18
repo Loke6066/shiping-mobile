@@ -81,10 +81,13 @@ export function SaveDirField({
   onChange: (dir: string) => void
 }) {
   return (
-    <Field label="保存目录" note="可点击右侧内容重新选择保存目录（选择弹窗可能被本窗口遮挡）">
+    <Field
+      label="Save Folder"
+      note="Click the path on the right to choose another folder (the picker dialog may appear behind this window)"
+    >
       <button
         className="text-xs text-gray-600 max-w-48 truncate hover:text-gray-900 cursor-pointer transition-colors"
-        title="点击选择保存目录"
+        title="Click to select save folder"
         onClick={async () => {
           const picked = await pick()
           if (picked) onChange(picked)
@@ -100,7 +103,7 @@ export function SaveDirField({
 export function Advanced({
   children,
   defaultOpen = false,
-  label = '高级'
+  label = 'Advanced'
 }: {
   children: ReactNode
   /** Start unfolded, e.g. when one of them is already set */

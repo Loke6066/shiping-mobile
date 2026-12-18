@@ -31,7 +31,7 @@ function harness(t, extra = {}) {
       }
     },
     './save-conversation': {
-      saveConversation: async () => {},
+      saveConversation: async () => { },
       saveConversationSync() {
         /* unused mock */
       }
@@ -129,7 +129,7 @@ test('own speech stays out of the current question and short-query fallback', as
   h.api.requestHint()
   await flush()
   assert.equal(h.requests[1].query, '请解释线程池的拒绝策略\n那它呢？')
-  const current = h.requests[1].messages[0].content.split('【对方刚才说的话】')[1]
+  const current = h.requests[1].messages[0].content.split('[What the Other Party Just Said]')[1]
   assert.doesNotMatch(current, /我自己的实际回答/)
 })
 
@@ -142,7 +142,7 @@ test('own microphone alone cannot create a manual hint', async (t) => {
 })
 
 test('stopping a waiting hint includes the latest open interviewer sentence even when microphone is last', async (t) => {
-  const h = harness(t)
+  const h = harness(t, { conversationAutoCooldownMs: 0 })
   h.say('解释一下线程池', true, 'system')
   // Keep this stream unsettled, as it would be while the model is writing.
   h.say('还要讲讲线程池的拒绝策略', false, 'system')
@@ -157,7 +157,7 @@ test('stopping a waiting hint includes the latest open interviewer sentence even
 })
 
 test('a final interviewer sentence drained before stop submits a waiting hint once', async (t) => {
-  const h = harness(t)
+  const h = harness(t, { conversationAutoCooldownMs: 0 })
   h.say('解释一下线程池', true, 'system')
   h.say('还要讲讲拒绝策略', false, 'system')
   h.say('我的回答', false, 'microphone')
@@ -173,8 +173,8 @@ test('memo and mobile preserve actual self speech labels', async (t) => {
   for (let i = 0; i < 15; i++) h.say('对方问题编号' + i, true, 'system')
   await flush()
   assert(h.memos.length)
-  assert.match(h.memos[0].prompt, /我（实际回答）：我的经历是自己实现了调度器/)
-  assert.doesNotMatch(h.memos[0].prompt, /对方：我的经历/)
+  assert.match(h.memos[0].prompt, /Me \(Actual Answer\): 我的经历是自己实现了调度器/)
+  assert.doesNotMatch(h.memos[0].prompt, /Other Party: 我的经历/)
   assert.equal(h.mobile().utterances[0].source, 'microphone')
 })
 
@@ -186,7 +186,7 @@ test('memo waits for an older open microphone sentence before folding later dial
   assert.equal(h.memos.length, 0)
   h.say('我的完整实际回答', true, 'microphone')
   await flush()
-  assert.match(h.memos[0].prompt, /我（实际回答）：我的完整实际回答/)
+  assert.match(h.memos[0].prompt, /Me \(Actual Answer\): 我的完整实际回答/)
   assert.doesNotMatch(h.memos[0].prompt, /还在修订/)
 })
 
@@ -198,8 +198,8 @@ test('own answers within the new range share the existing raw history window', a
   await flush()
   const content = h.requests.at(-1).messages[0].content
   assert.doesNotMatch(content, /我已回答0，/)
-  assert.match(content, /我（实际回答）：我已回答29/)
-  assert.match(content, /【对方刚才说的话】\n现在请解释线程池/)
+  assert.match(content, /Me \(Actual Answer\): 我已回答29/)
+  assert.match(content, /\[What the Other Party Just Said\]\n现在请解释线程池/)
 })
 
 test('manual rewrite can use the actual self reply without turning it into the question', async (t) => {
@@ -211,7 +211,7 @@ test('manual rewrite can use the actual self reply without turning it into the q
   h.api.requestHint()
   await flush()
   const request = h.requests.at(-1)
-  assert.match(request.messages[0].content, /我（实际回答）：我实际使用了自定义拒绝策略/)
+  assert.match(request.messages[0].content, /Me \(Actual Answer\): 我实际使用了自定义拒绝策略/)
   assert.equal(request.query, '请解释线程池的拒绝策略')
   assert.equal(h.snapshot().hints.length, 1)
 })

@@ -10,8 +10,8 @@ export function KnowledgeField({ mode, onOpen }: { mode: AppMode; onOpen: () => 
 
   return (
     <Field
-      label="参考资料"
-      note="资料库里用于这个模式的简历、问答等资料，会随每次请求发给 AI，作答时优先参考"
+      label="Knowledge Base"
+      note="Resumes, Q&As, and notes enabled for this mode are sent as priority context"
     >
       <button
         className={cn(
@@ -23,8 +23,8 @@ export function KnowledgeField({ mode, onOpen }: { mode: AppMode; onOpen: () => 
         {!usage
           ? ''
           : usage.count > 0
-            ? `${usage.count} 份 · ${formatChars(usage.chars)}${usage.over ? '（超过建议上限）' : ''}`
-            : '未使用，去资料库添加'}
+            ? `${usage.count} docs · ${formatChars(usage.chars)}${usage.over ? ' (Over limit)' : ''}`
+            : 'None enabled — open Knowledge Base'}
       </button>
     </Field>
   )

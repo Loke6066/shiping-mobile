@@ -30,12 +30,13 @@ export function AiModelsSection() {
     useSettingsStore()
 
   return (
-    <SettingsCard Icon={Bot} title="AI 模型" extra={<ApiSaveStatus />}>
+    <SettingsCard Icon={Bot} title="AI Models" extra={<ApiSaveStatus />}>
       <p className="-mt-2 mb-4 text-xs font-light">
-        在这里保存常用的 AI 配置；截图模式和对话模式各自选用其中一个，互不影响
+        Save your AI provider profiles here; Screenshot Mode and Live Mode each pick their own
+        independently
       </p>
       <ApiProfiles>
-        <Field label="API Base URL" note="可选常用平台，也可输入其他 OpenAI 兼容地址">
+        <Field label="API Base URL" note="Choose a preset platform or enter any OpenAI-compatible URL">
           <SelectBaseURL value={apiBaseURL} onChange={changeApiBaseURL} />
         </Field>
 
@@ -43,15 +44,15 @@ export function AiModelsSection() {
           <SecretInput
             value={apiKey}
             onChange={(value) => updateCredential({ apiKey: value })}
-            placeholder="输入 API Key"
+            placeholder="Enter API Key"
           />
         </Field>
 
         <ModelField />
 
         <Field
-          label="关闭思考"
-          note="跳过答题前看不见的思考过程，出字更快，难题可能不如开着准；模型不支持时自动忽略"
+          label="Disable Thinking"
+          note="Skip internal reasoning tokens for faster output; automatically ignored if unsupported"
         >
           <Switch
             className="scale-y-90"
@@ -63,8 +64,8 @@ export function AiModelsSection() {
         {/* Thinking that is off has no strength, so the level waits until it is back on */}
         {!disableThinking && (
           <Field
-            label="思考强度"
-            note="只对会思考的模型有效：越高想得越久、难题越准，出字也越慢；默认由模型自己决定，模型不支持时自动忽略"
+            label="Reasoning Effort"
+            note="For reasoning-capable models: higher effort improves accuracy on hard problems at higher latency"
           >
             <Select
               value={effortValue(reasoningEffort)}

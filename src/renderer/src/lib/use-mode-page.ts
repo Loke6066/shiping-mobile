@@ -10,8 +10,8 @@ export const MODE_PATHS: Record<AppMode, string> = {
 }
 
 export const MODE_NAMES: Record<AppMode, string> = {
-  screenshot: '截图模式',
-  conversation: '对话模式'
+  screenshot: 'Screenshot Mode',
+  conversation: 'Live Mode'
 }
 
 export const otherMode = (mode: AppMode): AppMode =>
@@ -59,11 +59,15 @@ export function useModePage(mode: AppMode): void {
     window.api.onSwitchApiProfile((direction) => {
       const profile = useSettingsStore.getState().cycleProfile(mode, direction)
       if (!profile) {
-        toast(mode === 'screenshot' ? '没有其他能识图的配置可以切换' : '只有一个配置，无法切换')
+        toast(
+          mode === 'screenshot'
+            ? 'No other vision-capable AI profile to switch to'
+            : 'Only one AI profile configured'
+        )
         return
       }
-      toast(`${MODE_NAMES[mode]}已切换到「${profile.name}」`, {
-        description: [profile.model || '未设置模型', thinkingTag(profile)]
+      toast(`${MODE_NAMES[mode]} switched to "${profile.name}"`, {
+        description: [profile.model || 'No model selected', thinkingTag(profile)]
           .filter(Boolean)
           .join(' · '),
         duration: 3000
@@ -79,7 +83,7 @@ export function useModePage(mode: AppMode): void {
       const name = useSettingsStore.getState().cycleScene(mode)
       if (!name) return
       // An answer already streaming keeps the prompt it started with
-      toast(`已切换到「${name}」`, { description: '下次提问生效', duration: 3000 })
+      toast(`Switched to "${name}"`, { description: 'Applies to your next request', duration: 3000 })
     })
     return () => {
       window.api.removeCycleSceneListener()
@@ -90,8 +94,8 @@ export function useModePage(mode: AppMode): void {
   // the answer may be slower than the setting promises
   useEffect(() => {
     window.api.onThinkingUnsupported((model) => {
-      toast('当前模型不支持关闭思考，已按默认方式请求', {
-        description: `${model}：可在设置里关掉这个配置的「关闭思考」`,
+      toast('Model does not support disabling thinking; using default request', {
+        description: `${model}: You can turn off "Disable Thinking" for this profile in Settings`,
         duration: 5000
       })
     })
@@ -100,11 +104,11 @@ export function useModePage(mode: AppMode): void {
     }
   }, [])
 
-  // Same for 「思考强度」: the request already went again without it
+  // Same for reasoning effort: the request already went again without it
   useEffect(() => {
     window.api.onReasoningEffortUnsupported((model) => {
-      toast('当前模型不支持调节思考强度，已按默认方式请求', {
-        description: `${model}：可在设置里把这个配置的「思考强度」改回默认`,
+      toast('Model does not support reasoning effort; using default request', {
+        description: `${model}: You can reset "Reasoning Effort" to Default in Settings`,
         duration: 5000
       })
     })
@@ -116,7 +120,10 @@ export function useModePage(mode: AppMode): void {
   // The answer goes on without the passages; this says why it may know less
   useEffect(() => {
     window.api.onExternalKnowledgeError((message) => {
-      toast(message, { description: '可在「设置 → 资料库 → 外部知识库」测试连接', duration: 4000 })
+      toast(message, {
+        description: 'You can test the connection in Settings → Knowledge → External Knowledge Base',
+        duration: 4000
+      })
     })
     return () => {
       window.api.removeExternalKnowledgeErrorListener()

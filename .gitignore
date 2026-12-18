@@ -1,6 +1,11 @@
 node_modules
 out
 dist
+dist-mobile
+history/
+**/__pycache__/
+screen_stream/last_region.json
+screen_stream/last_receiver.json
 .DS_Store
 .eslintcache
 *.log*

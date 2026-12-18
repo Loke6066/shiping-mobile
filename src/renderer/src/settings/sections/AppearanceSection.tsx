@@ -15,19 +15,19 @@ import { isMac } from '@/lib/utils/env'
 import { Field, SettingsCard } from '../components'
 import { ToolbarButtonsField } from '../ToolbarButtonsField'
 
-const trayIconLabel = isMac ? '隐藏状态栏图标' : '隐藏托盘图标'
-const trayIconPlace = isMac ? '屏幕顶部状态栏' : '任务栏右下角'
+const trayIconLabel = isMac ? 'Hide Menu Bar Icon' : 'Hide Tray Icon'
+const trayIconPlace = isMac ? 'menu bar' : 'system tray'
 
 /** What still quits the app once the title bar's ✕ is hidden, on this platform with these settings */
 function quitWaysNote(hideTrayIcon: boolean, hideDockIcon: boolean): string {
   const ways = [
-    !hideTrayIcon && `${trayIconPlace}图标右键选「退出识屏」`,
-    isMac && !hideDockIcon && '程序坞图标右键选「退出」',
-    `点一下识屏窗口再按 ${isMac ? 'Cmd+Q' : 'Alt+F4'}`
+    !hideTrayIcon && `right-click the ${trayIconPlace} icon → Quit`,
+    isMac && !hideDockIcon && 'right-click the Dock icon → Quit',
+    `focus the window and press ${isMac ? 'Cmd+Q' : 'Alt+F4'}`
   ].filter(Boolean)
   const last = ways.pop()
-  const list = ways.length > 0 ? `${ways.join('、')}，或${last}` : last
-  return `开启后标题栏不显示退出按钮（✕），防止误点。仍可以这样退出：${list}`
+  const list = ways.length > 0 ? `${ways.join(', ')}, or ${last}` : last
+  return `Hides the ✕ button in the title bar to prevent accidental closes. You can still quit via: ${list}`
 }
 
 export function AppearanceSection() {
@@ -49,26 +49,26 @@ export function AppearanceSection() {
 
   return (
     <>
-      <SettingsCard Icon={Palette} title="界面">
+      <SettingsCard Icon={Palette} title="Appearance">
         <div className="space-y-4">
           <Field
-            label="背景主题"
-            note="做题页面为白色背景时选「浅色」，工具会变为白底黑字，不再显眼"
+            label="Theme"
+            note="Choose Light for white backgrounds so the overlay blends in subtly"
           >
             <Select value={theme} onValueChange={(val) => updateSetting('theme', val as Theme)}>
               <SelectTrigger className="w-60 shrink-0 bg-white">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="dark">深色（默认）</SelectItem>
-                <SelectItem value="light">浅色（白底黑字）</SelectItem>
+                <SelectItem value="dark">Dark (Default)</SelectItem>
+                <SelectItem value="light">Light (Dark text on white)</SelectItem>
               </SelectContent>
             </Select>
           </Field>
 
-          <Field label="窗口透明度" note="拖动可实时预览效果，也可在主界面用快捷键调节">
+          <Field label="Window Opacity" note="Drag to preview live, or adjust with shortcuts">
             <div className="w-60 shrink-0 flex items-center gap-2">
-              <span className="text-xs whitespace-nowrap">透明</span>
+              <span className="text-xs whitespace-nowrap">Clear</span>
               <Slider
                 min={OPACITY_MIN}
                 max={OPACITY_MAX}
@@ -79,11 +79,14 @@ export function AppearanceSection() {
                   document.body.style.opacity = value[0].toString()
                 }}
               />
-              <span className="text-xs whitespace-nowrap">不透明</span>
+              <span className="text-xs whitespace-nowrap">Solid</span>
             </div>
           </Field>
 
-          <Field label="允许调整主窗口大小" note="关闭后鼠标移到窗口边缘不再出现缩放光标">
+          <Field
+            label="Resizable Main Window"
+            note="Turn off to disable resize handles along the window edges"
+          >
             <Switch
               className="scale-y-90"
               checked={resizable}
@@ -91,7 +94,10 @@ export function AppearanceSection() {
             />
           </Field>
 
-          <Field label="隐藏快捷键提醒" note="开启后，主界面底部不再显示各操作的快捷键">
+          <Field
+            label="Hide Shortcut Hints"
+            note="Hides shortcut reminders at the bottom of the main window"
+          >
             <Switch
               className="scale-y-90"
               checked={hideShortcutHints}
@@ -100,8 +106,8 @@ export function AppearanceSection() {
           </Field>
 
           <Field
-            label="隐藏帮助按钮"
-            note="开启后，标题栏不再显示帮助按钮，可从设置左侧的「帮助」进入"
+            label="Hide Help Button"
+            note="Hides the Help button in the title bar; still accessible from Settings"
           >
             <Switch
               className="scale-y-90"
@@ -110,7 +116,7 @@ export function AppearanceSection() {
             />
           </Field>
 
-          <Field label="隐藏退出按钮" note={quitWaysNote(hideTrayIcon, hideDockIcon)}>
+          <Field label="Hide Quit Button" note={quitWaysNote(hideTrayIcon, hideDockIcon)}>
             <Switch
               className="scale-y-90"
               checked={hideHeaderQuit}
@@ -119,8 +125,8 @@ export function AppearanceSection() {
           </Field>
 
           <Field
-            label="鼠标穿透"
-            note="开启后鼠标点击会穿到窗口背后，可直接操作背后的编辑器；不需要悬浮工具条也能使用"
+            label="Click-through"
+            note="Lets mouse clicks pass through the window to applications underneath"
           >
             <Switch
               className="scale-y-90"
@@ -132,8 +138,8 @@ export function AppearanceSection() {
           </Field>
 
           <Field
-            label="悬浮工具条"
-            note="在主窗口上方显示一排按钮，可用鼠标点击替代快捷键操作，按钮随模式变化、可在下方增减，详见帮助中心"
+            label="Overlay Toolbar"
+            note="Floating action bar above the main window that never steals focus"
           >
             <Switch
               className="scale-y-90"
@@ -145,8 +151,8 @@ export function AppearanceSection() {
           {showOverlayToolbar && (
             <Field
               className="pl-4 border-l-2 border-gray-400/70"
-              label="悬停触发"
-              note="鼠标在按钮上停留指定时间即触发，无需点击；停留过程中按钮下方有进度条"
+              label="Hover Trigger"
+              note="Trigger toolbar buttons automatically after hovering for the chosen duration"
             >
               <Select
                 value={String(toolbarHoverDelay)}
@@ -156,10 +162,10 @@ export function AppearanceSection() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="0">关闭（仅点击触发）</SelectItem>
-                  <SelectItem value="500">停留 0.5 秒</SelectItem>
-                  <SelectItem value="1000">停留 1 秒</SelectItem>
-                  <SelectItem value="2000">停留 2 秒</SelectItem>
+                  <SelectItem value="0">Off (Click only)</SelectItem>
+                  <SelectItem value="500">Hover 0.5s</SelectItem>
+                  <SelectItem value="1000">Hover 1s</SelectItem>
+                  <SelectItem value="2000">Hover 2s</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
@@ -173,15 +179,15 @@ export function AppearanceSection() {
         </div>
       </SettingsCard>
 
-      <SettingsCard Icon={Shield} title="隐私">
+      <SettingsCard Icon={Shield} title="Privacy">
         <div className="flex flex-col gap-5">
           <Field
-            label="隐身模式"
-            note="默认开启，尽量让窗口不出现在截图、录屏和屏幕共享里；关闭后可正常截图和共享，立即生效"
+            label="Stealth Mode"
+            note="Enabled by default to keep app windows out of screenshots and screen sharing; takes effect immediately"
             noteLayout="stacked"
           >
             <Switch
-              aria-label="隐身模式"
+              aria-label="Stealth Mode"
               checked={stealthEnabled}
               onCheckedChange={(checked) => updateSetting('stealthEnabled', checked)}
             />
@@ -190,20 +196,23 @@ export function AppearanceSection() {
             <p className="-mt-2 flex items-start gap-2 rounded-lg border border-amber-600/40 bg-amber-100/80 px-3 py-2 text-xs leading-relaxed text-amber-900">
               <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
               <span>
-                识屏只提供隐身的能力，不保证在你的环境里一定有效。换电脑、升级识屏或系统、换会议软件都可能让它失效，
-                <strong className="font-semibold">需要依赖它时，请每次都先实际测试一遍</strong>
-                ，方法见「帮助 → 常见问题」
+                Stealth Mode relies on OS and meeting software behavior and is not guaranteed in all
+                environments.{' '}
+                <strong className="font-semibold">
+                  Always test it in your actual screen-sharing setup beforehand
+                </strong>{' '}
+                (see Help → FAQ).
               </span>
             </p>
           )}
           {isMac && (
             <Field
-              label="隐藏 Dock 图标"
-              note="开启后不在程序坞和 Cmd+Tab 切换器中显示，可通过快捷键或状态栏图标唤起窗口"
+              label="Hide Dock Icon"
+              note="Hides the app from the macOS Dock and Cmd+Tab switcher; summon via shortcut or menu bar icon"
               noteLayout="stacked"
             >
               <Switch
-                aria-label="隐藏 Dock 图标"
+                aria-label="Hide Dock Icon"
                 checked={hideDockIcon}
                 onCheckedChange={(checked) => updateSetting('hideDockIcon', checked)}
               />
@@ -211,7 +220,7 @@ export function AppearanceSection() {
           )}
           <Field
             label={trayIconLabel}
-            note={`单击${trayIconPlace}的图标即可框选识别，右键可显示/隐藏窗口、打开设置或退出；共享整个屏幕时对方能看到这个图标，介意可隐藏`}
+            note={`Click the ${trayIconPlace} icon to snip a region; right-click to show/hide, open Settings, or quit`}
             noteLayout="stacked"
           >
             <Switch
@@ -221,7 +230,8 @@ export function AppearanceSection() {
             />
           </Field>
           <p className="text-xs font-light leading-relaxed">
-            图片和语音仅发送到您配置的 AI 或语音识别平台，不经过识屏的服务器。
+            Images and audio are sent directly to your configured AI or speech recognition provider
+            only — never to any Shiping server.
           </p>
         </div>
       </SettingsCard>

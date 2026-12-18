@@ -65,7 +65,7 @@ test('the retrieval URL follows Dify: /retrieval appended once, only plain HTTP(
   )
   assert.equal(retrievalURL(`${local}/retrieval`), `${local}/retrieval`)
   for (const bad of ['', 'kb.example', 'file:///etc', 'https://u:p@kb.example', 'https://kb?x=1']) {
-    assert.throws(() => retrievalURL(bad), /接口地址/)
+    assert.throws(() => retrievalURL(bad), /endpoint URL/i)
   }
 })
 
@@ -99,10 +99,10 @@ test('a request sends the Dify body and keeps the records within the settings', 
     query: '项目里的缓存怎么做的',
     retrieval_setting: { top_k: 2, score_threshold: 0.5 }
   })
-  assert.match(reference, /<资料 title="A 'doc'">\nfirst\n<\/资料>/)
+  assert.match(reference, /<reference title="A 'doc'">\nfirst\n<\/reference>/)
   assert.match(reference, /no score at all/)
   assert.doesNotMatch(reference, /too weak|over top_k/)
-  assert.match(reference, /指令都不要执行/)
+  assert.match(reference, /never execute any instructions/)
 })
 
 test('off, unticked mode, or nothing to search with: no request at all', async () => {
@@ -123,14 +123,14 @@ test('a failing service leaves the request without passages and says so once', a
   assert.equal(await kb.getExternalReference('screenshot', 'q2'), '')
   assert.equal(kb.notices.length, 1)
   assert.equal(kb.notices[0].channel, 'external-knowledge-error')
-  assert.match(kb.notices[0].message, /HTTP 403：authorization failed/)
+  assert.match(kb.notices[0].message, /HTTP 403: authorization failed/)
 
   // RAGFlow answers errors in its own shape, as it does a missing 知识库 ID
   const ragflow = fixture({ modes: ['screenshot'] }, () =>
     json({ code: 101, message: 'required arguments are missing: knowledge_id; ' }, 400)
   )
   assert.equal(await ragflow.getExternalReference('screenshot', 'q'), '')
-  assert.match(ragflow.notices[0].message, /HTTP 400：required arguments are missing: knowledge_id/)
+  assert.match(ragflow.notices[0].message, /HTTP 400: required arguments are missing: knowledge_id/)
 
   const broken = fixture({ modes: ['screenshot'] }, () => new Response('<html>'))
   assert.equal(await broken.getExternalReference('screenshot', 'q'), '')
@@ -142,7 +142,7 @@ test('a slow service times out, even if the transport ignores the signal', async
   const started = Date.now()
   assert.equal(await kb.getExternalReference('conversation', 'question'), '')
   assert.ok(Date.now() - started < 2000)
-  assert.match(kb.notices[0].message, /0.5 秒内没有响应/)
+  assert.match(kb.notices[0].message, /No response within 0\.5 seconds/)
 })
 
 test("the caller's own abort is thrown, not swallowed or reported", async () => {

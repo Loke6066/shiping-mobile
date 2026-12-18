@@ -61,12 +61,12 @@ export function SelectModel({
   const groups = useMemo(() => {
     const listed = platform && new Set(platform.map((m) => m.id))
     const presetGroups = (provider ? [provider] : PROVIDERS).map((p) => ({
-      heading: cjkSpacing(provider ? `${p.name}推荐` : `${p.name}写法`),
+      heading: cjkSpacing(provider ? `${p.name} Recommended` : `${p.name} Format`),
       options: getProviderModels(p).map(
         (id): ModelOption => ({
           id,
           // Only meaningful against the platform the URL actually points at
-          note: provider && listed && !listed.has(id) ? '平台未列出' : undefined
+          note: provider && listed && !listed.has(id) ? 'Not listed' : undefined
         })
       )
     }))
@@ -76,7 +76,7 @@ export function SelectModel({
     const custom = [...new Set([...ownCustom, ...customModels])]
       .filter((id) => !presetIds.has(id))
       .map((id): ModelOption => ({ id, isCustom: true }))
-    const customGroup = { heading: '自定义', options: custom }
+    const customGroup = { heading: 'Custom', options: custom }
 
     const platformGroup = platform && buildPlatformGroup(platform, presetIds, custom)
     return provider
@@ -127,7 +127,7 @@ export function SelectModel({
           disabled={disabled}
           className={cn('w-60 justify-between overflow-hidden', className)}
         >
-          <span className="truncate">{value || '选择模型...'}</span>
+          <span className="truncate">{value || 'Select model...'}</span>
           <ChevronsUpDown className="opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -135,13 +135,13 @@ export function SelectModel({
         {/* Filtering is done here so groups keep their order instead of cmdk's ranking */}
         <Command shouldFilter={false}>
           <CommandInput
-            placeholder="输入以搜索或创建..."
+            placeholder="Search or enter model..."
             className="h-9"
             value={searchValue}
             onValueChange={setSearchValue}
           />
           <CommandList>
-            <CommandEmpty>未找到结果</CommandEmpty>
+            <CommandEmpty>No results found</CommandEmpty>
             {groups.map((group) => {
               const options = group.options.filter(matches)
               if (options.length === 0) return null
@@ -188,7 +188,7 @@ export function SelectModel({
                   className="!text-blue-600"
                 >
                   <Plus className="mr-2 h-4 w-4" />
-                  创建 “{searchValue.trim()}”
+                  Create “{searchValue.trim()}”
                 </CommandItem>
               </CommandGroup>
             )}
@@ -211,10 +211,10 @@ function buildPlatformGroup(
   const shown = new Set([...presetIds, ...custom.map((o) => o.id)])
   const options = platform
     .filter((m) => !shown.has(m.id))
-    .map((m): ModelOption => ({ id: m.id, note: m.vision === false ? '仅文本' : undefined }))
+    .map((m): ModelOption => ({ id: m.id, note: m.vision === false ? 'Text-only' : undefined }))
     .sort((a, b) => a.id.localeCompare(b.id))
   return {
-    heading: `平台上的全部模型（${options.length}）`,
+    heading: `All Platform Models (${options.length})`,
     options
   }
 }
@@ -231,23 +231,23 @@ function PlatformStatus({
   if (state.status === 'idle' && needsKey) {
     item = (
       <CommandItem disabled value="platform-idle" className="text-xs">
-        填写 API Key 后可加载平台的完整模型列表
+        Enter an API Key to load the full model list
       </CommandItem>
     )
   } else if (state.status === 'loading') {
     item = (
       <CommandItem disabled value="platform-loading" className="text-xs">
         <LoaderCircle className="h-4 w-4 animate-spin" />
-        正在获取平台的模型列表…
+        Loading platform models...
       </CommandItem>
     )
   } else if (state.status === 'error') {
     item = (
       <CommandItem value="platform-retry" onSelect={state.reload} className="text-xs">
         <RotateCw className="h-4 w-4" />
-        获取失败：{state.error}，点击重试
+        Failed: {state.error} (click to retry)
       </CommandItem>
     )
   }
-  return item && <CommandGroup heading="平台上的全部模型">{item}</CommandGroup>
+  return item && <CommandGroup heading="All Platform Models">{item}</CommandGroup>
 }

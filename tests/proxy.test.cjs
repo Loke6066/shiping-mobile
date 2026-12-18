@@ -29,9 +29,9 @@ test('proxy settings default to system; custom URLs are normalized and validated
     'http://localhost:20808#fragment',
     'http://localhost:20808;DIRECT'
   ]) {
-    assert.throws(() => normalizeProxySettings({ mode: 'custom', url }), /代理/)
+    assert.throws(() => normalizeProxySettings({ mode: 'custom', url }), /proxy/i)
   }
-  assert.throws(() => normalizeProxySettings({ mode: 'typo' }), /代理/)
+  assert.throws(() => normalizeProxySettings({ mode: 'typo' }), /proxy/i)
   assert.equal(modelsURL(''), 'https://api.openai.com/v1/models')
   assert.equal(modelsURL(' https://example.com/v1/// '), 'https://example.com/v1/models')
   assert.throws(() => modelsURL('file:///secret'), /API/)
@@ -117,7 +117,7 @@ test('failed proxy setup and fetch errors never fall back to a direct request or
   }
   const result = await proxy.testProxyConnection({ mode: 'custom', url: 'http://localhost:1' }, {})
   assert.equal(result.reachable, false)
-  assert.match(result.message, /代理/)
+  assert.match(result.message, /proxy/i)
   assert.ok(!JSON.stringify(result).includes('secret-api-key'))
   await assert.rejects(() =>
     proxy.fetchWithProxy({ mode: 'custom', url: 'bad' }, 'https://example.com')
@@ -128,9 +128,9 @@ test('Chromium network errors are explained, other errors pass through', () => {
   const { extractErrorMessage } = load('src/main/stream.ts')
   assert.match(
     extractErrorMessage(new Error('net::ERR_PROXY_CONNECTION_FAILED')),
-    /^代理连接失败.*网络代理.*（net::ERR_PROXY_CONNECTION_FAILED）$/
+    /^Proxy connection failed.*Network Proxy.*\(net::ERR_PROXY_CONNECTION_FAILED\)$/
   )
-  assert.match(extractErrorMessage(new Error('net::ERR_CONNECTION_REFUSED')), /^无法连接到 AI 接口/)
+  assert.match(extractErrorMessage(new Error('net::ERR_CONNECTION_REFUSED')), /^Unable to connect to the AI endpoint/)
   assert.equal(extractErrorMessage(new Error('Incorrect API key')), 'Incorrect API key')
 })
 
@@ -348,6 +348,141 @@ test('old settings default to system proxy and custom settings survive a restart
     const { useSettingsStore: restarted } = load('src/renderer/src/lib/store/settings.ts', prompts)
     assert.deepEqual(restarted.getState().networkProxy, custom)
     assert.equal(restarted.getState().apiKey, 'fixture-existing-key')
+  } finally {
+    delete global.localStorage
+  }
+})
+
+test('Groq provider, fallback model, thinking-off field, and GROQ_API_KEY env defaults work', async () => {
+  const { thinkingOffFields } = load('src/main/thinking.ts')
+  assert.deepEqual(thinkingOffFields('https://api.groq.com/openai/v1', 'qwen/qwen3-32b'), {
+    reasoning_effort: 'none'
+  })
+
+  const { findProvider, getProviderModels, knownVision } = load(
+    'src/renderer/src/lib/providers.ts'
+  )
+  const provider = findProvider('https://api.groq.com/openai/v1')
+  assert.equal(provider?.id, 'groq')
+  assert.equal(provider?.name, 'Groq')
+  assert.equal(knownVision('meta-llama/llama-4-scout-17b-16e-instruct'), true)
+  assert.equal(knownVision('qwen/qwen3.8-27b'), true)
+  assert.equal(knownVision('openai/gpt-oss-120b'), false)
+  assert.ok(getProviderModels(provider).includes('openai/gpt-oss-120b'))
+
+  const openaiProvider = findProvider('https://api.openai.com/v1')
+  assert.equal(openaiProvider?.id, 'openai')
+  assert.ok(getProviderModels(openaiProvider).includes('gpt-6.2-astra'))
+  assert.ok(getProviderModels(openaiProvider).includes('gpt-6.2-sol'))
+  assert.ok(getProviderModels(openaiProvider).includes('o3'))
+  assert.equal(knownVision('gpt-6.2-sol'), true)
+
+  let chosenModel
+  const ai = load('src/main/ai.ts', {
+    './settings': {
+      settings: {},
+      getModeProfile: () => ({
+        id: 'groq',
+        apiBaseURL: 'https://api.groq.com/openai/v1',
+        apiKey: 'gsk_fixture',
+        apiHeaders: '',
+        model: '',
+        disableThinking: false,
+        reasoningEffort: ''
+      })
+    },
+    './knowledge': { getKnowledgePrompt: () => '' },
+    './external-knowledge': {
+      getExternalReference: async () => '',
+      withReference: (messages) => messages
+    },
+    './api-fetch': { apiFetch: async () => new Response('{}') },
+    ai: { streamText: () => ({ fullStream: [] }) },
+    '@ai-sdk/openai-compatible': {
+      createOpenAICompatible: () => ({
+        chatModel: (model) => {
+          chosenModel = model
+          return {}
+        }
+      })
+    }
+  })
+  for await (const chunk of ai.getSolutionStream([])) void chunk
+  assert.equal(chosenModel, 'qwen/qwen3.8-27b')
+
+  const prev = {
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    API_BASE_URL: process.env.API_BASE_URL,
+    API_KEY: process.env.API_KEY,
+    MODEL: process.env.MODEL,
+    DASHSCOPE_API_KEY: process.env.DASHSCOPE_API_KEY
+  }
+  try {
+    process.env.GROQ_API_KEY = 'gsk_test_env_key'
+    process.env.OPENAI_API_KEY = 'sk-proj-test_env_key'
+    delete process.env.API_BASE_URL
+    delete process.env.API_KEY
+    delete process.env.MODEL
+    delete process.env.DASHSCOPE_API_KEY
+    const { settings } = load('src/main/settings.ts', {
+      electron: {
+        app: { isPackaged: false, getVersion: () => '0.0.0', getPath: () => '.', dock: {} },
+        dialog: {},
+        ipcMain: { handle: () => undefined }
+      },
+      './toolbar-window': {
+        setToolbarEnabled: () => undefined,
+        setToolbarOpacity: () => undefined,
+        syncToolbarSettings: () => undefined
+      },
+      './mini-bar-window': {
+        sendToMiniBar: () => undefined,
+        setMiniBarOpacity: () => undefined
+      },
+      './window-privacy': {
+        setStealthEnabled: () => undefined
+      }
+    })
+    assert.equal(settings.apiBaseURL, 'https://api.groq.com/openai/v1')
+    assert.equal(settings.apiKey, 'gsk_test_env_key')
+    assert.equal(settings.model, 'qwen/qwen3.8-27b')
+    assert.equal(settings.dashscopeApiKey, 'gsk_test_env_key')
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('switching Base URL between Groq and OpenAI swaps env/saved API keys and seeds profiles', () => {
+  const saved = new Map()
+  global.localStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+    removeItem: (key) => saved.delete(key)
+  }
+  const prompts = Object.fromEntries(
+    fs
+      .readdirSync(path.join(__dirname, '../src/renderer/src/lib/store/prompts'))
+      .map((name) => [`./prompts/${name}?raw`, 'fixture prompt'])
+  )
+  try {
+    const { useSettingsStore: store } = load('src/renderer/src/lib/store/settings.ts', prompts)
+    store.getState().syncEnvProviderKeys({
+      groq: 'gsk_fixture_groq',
+      openai: 'sk-proj-fixture_openai'
+    })
+    assert.ok(store.getState().apiProfiles.some((p) => p.apiBaseURL === 'https://api.openai.com/v1'))
+    store.getState().setApiBaseURL('https://api.groq.com/openai/v1')
+    assert.equal(store.getState().apiKey, 'gsk_fixture_groq')
+    store.getState().setApiBaseURL('https://api.openai.com/v1')
+    assert.equal(store.getState().apiKey, 'sk-proj-fixture_openai')
+    assert.equal(store.getState().model, 'gpt-6.2-sol')
+    store.getState().setApiBaseURL('https://api.groq.com/openai/v1')
+    assert.equal(store.getState().apiKey, 'gsk_fixture_groq')
+    assert.equal(store.getState().model, 'qwen/qwen3.8-27b')
   } finally {
     delete global.localStorage
   }
